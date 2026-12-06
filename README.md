@@ -102,6 +102,16 @@ depwatch schedule enable                # Start recurring scans
 depwatch schedule disable               # Stop recurring scans; keep settings
 ```
 
+### Read the run history
+
+Open the Depwatch menu to see the selected target, the latest scan verdict and the trend across runs. In this **demo history**, the latest scan completed with two known malware occurrences. The `depwatch 2` badge shows the pending alert.
+
+<img src="docs/images/menubar-history.png" width="478" alt="Open Depwatch menu for demo-project: latest scan found malware; eight runs are plotted, including clean, incomplete and failed runs.">
+
+Open **Run details · oldest first** for timestamps and counts. In the same example, the 11:00 UTC scan found *at least two* occurrences; the 12:00 scan failed without a result. Neither means zero.
+
+<img src="docs/images/menubar-run-details.png" width="408" alt="Run details for eight demo scans: 11:00 UTC is incomplete with at least two malware occurrences, 12:00 failed, and 15:00 completed with two.">
+
 The menu chart shows the last 10, 25 or 50 scheduled runs for the selected target, including **Run now**. Bars count malware occurrences *before* filtering. An incomplete run shows only what was found; a failed run without a report is not a zero. One-off `depwatch scan` commands can raise alerts but do not enter the chart.
 
 Scheduling uses a per-user LaunchAgent, not cron. Intervals range from `1m` to `365d`. Closing the menu does not stop the schedule. It does not wake a sleeping Mac, overlap scans or queue missed intervals. `latest.json` (last valid report) and `latest.log` (latest attempt) live in `~/Library/Application Support/depwatch/schedule/`. Disable the schedule before uninstalling.
