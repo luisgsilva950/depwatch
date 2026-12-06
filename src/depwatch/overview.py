@@ -55,11 +55,11 @@ class ScanOverview(ReaderWindow):
             schedule = f'{enabled} · every {cadence} · agent {loaded}'
         else:
             schedule = 'Choose a project from the shield menu to configure scheduled scans.'
-        alerts = 'Unavailable' if notices is None else str(len(notices)) + ' targets pending review'
+        alerts = 'Unavailable' if notices is None else f'Targets pending review: {len(notices)}'
         details = [
             'Schedule',
             schedule,
-            safe_text(path) if path else '',
+            *([safe_text(path)] if path else []),
             '',
             'Malware alerts',
             alerts,
@@ -74,3 +74,9 @@ class ScanOverview(ReaderWindow):
         if not history:
             details.append('No scheduled runs recorded for this target.')
         self.text.setString_('\n'.join(details))
+        storage = self.text.textStorage()
+        for heading in ('Schedule', 'Malware alerts', 'Run history · newest first'):
+            span = storage.mutableString().rangeOfString_(heading)
+            storage.addAttribute_value_range_(
+                A.NSFontAttributeName, A.NSFont.boldSystemFontOfSize_(14), span
+            )
