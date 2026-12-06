@@ -15,6 +15,7 @@ from . import news
 from .alerts import AlertStore
 from .chart import MalwareHistoryChart, run_detail
 from .menu_settings import edit_settings, save_settings
+from .overview import ScanOverview
 from .progress import safe_text
 from .reader_window import ReaderWindow
 from .scheduler import Schedule
@@ -142,6 +143,9 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
             choice.setTarget_(self)
         self.range_row.setSubmenu_(self.range_menu)
         self.range_row.setEnabled_(True)
+        self.overview = None
+        self.overview_notices = None
+        self.add_item('Expand scan overview…', 'showOverview:')
         self.news_window = None
         self.last_news_refresh = None
         self.add_item('Security news…', 'showNews:')
@@ -199,6 +203,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         self.report.setEnabled_(has_report)
         self.history_row.setEnabled_(bool(history) or has_report)
         self.render_history()
+        self.render_overview()
 
     @objc.python_method
     def render_history(self):
@@ -232,6 +237,8 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         try:
             notices = self.alerts.pending()
         except _ERRORS as exc:
+            self.overview_notices = None
+            self.render_overview()
             # Do not clear a known badge based on a failed read.
             if display:
                 self.displayed_notices = []
@@ -240,6 +247,9 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
                 self.notice_row.setTitle_('Cannot read malware alerts')
                 self.notice_row.setToolTip_(safe_text(exc))
             return
+        if notices != self.overview_notices:
+            self.overview_notices = notices
+            self.render_overview()
         total = sum(n['malware'] for n in notices)
         count = f'{total}+' if any(not n['complete'] for n in notices) else str(total)
         button.setTitle_(count if notices else '')
@@ -319,6 +329,24 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
 
     def finishWork_(self, callback):
         callback()
+
+    @objc.python_method
+    def render_overview(self):
+        if self.overview and self.overview.window.isVisible():
+            self.overview.update(
+                self.snapshot, self.verdict_label.stringValue(), self.overview_notices
+            )
+
+    def showOverview_(self, sender):
+        if self.overview is None:
+            self.overview = ScanOverview(self, _shield_icon(40))
+        self.overview.open()
+        self.refreshOverview_(sender)
+
+    def refreshOverview_(self, sender):
+        self.refresh_notices()
+        self.render_overview()
+        self.start()
 
     def showNews_(self, sender):
         if self.news_window is None:
