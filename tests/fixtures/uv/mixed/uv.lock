@@ -1,0 +1,27 @@
+version = 1
+requires-python = ">=3.10"
+
+[[package]]
+name = "demo-root"
+source = { virtual = "." }
+dependencies = [
+    { name = "demo-helper", version = "1", source = { registry = "https://pypi.org/simple" } },
+    { name = "demo-helper", version = "1", source = { directory = "vendor/demo" } },
+    { name = "demo-helper" },
+    { name = "internal-only" },
+]
+
+[[package]]
+name = "demo-helper"
+version = "1"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "demo-helper"
+version = "1"
+source = { directory = "vendor/demo" }
+
+[[package]]
+name = "internal-only"
+version = "2"
+source = { registry = "https://example.invalid/simple" }

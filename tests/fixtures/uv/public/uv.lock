@@ -1,0 +1,36 @@
+version = 1
+revision = 3
+requires-python = ">=3.10"
+
+[manifest]
+members = ["demo-root", "demo-workspace"]
+
+[[package]]
+name = "demo-root"
+version = "1"
+source = { editable = "." }
+dependencies = [{ name = "demo-client" }, { name = "never-active", marker = "python_version < '3'" }]
+
+[[package]]
+name = "demo-workspace"
+source = { virtual = "packages/demo" }
+[package.dev-dependencies]
+test = [{ name = "demo-helper" }]
+
+[[package]]
+name = "demo-client"
+version = "2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [{ name = "demo-helper" }]
+
+[[package]]
+name = "demo-helper"
+version = "3"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = ["python_version >= '3'"]
+
+[[package]]
+name = "demo-helper"
+version = "1"
+source = { registry = "https://example.invalid/simple" }
+resolution-markers = ["python_version < '3'"]
