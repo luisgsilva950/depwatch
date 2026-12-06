@@ -1,0 +1,9 @@
+[project]
+name = "demo-app"
+dependencies = ["demo-client>=1,<2"]
+
+[tool.poetry.group.dev.dependencies]
+demo-client = "^1"
+
+[project.optional-dependencies]
+images = ["demo-image"]

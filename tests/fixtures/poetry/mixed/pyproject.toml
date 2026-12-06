@@ -1,0 +1,10 @@
+[[tool.poetry.source]]
+name = "internal"
+url = "https://example.invalid/simple/"
+priority = "explicit"
+
+[tool.poetry.dependencies]
+demo-private = {version = "^1", source = "internal"}
+demo-stale = {version = "^2", source = "internal"}
+demo-local = {path = "../demo-local"}
+demo-safe = "*"
