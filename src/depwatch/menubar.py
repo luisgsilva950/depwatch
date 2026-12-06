@@ -1,6 +1,6 @@
 """Native macOS menu for the per-user depwatch schedule."""
 
-from datetime import datetime, timezone
+from datetime import datetime
 from functools import partial
 from importlib.resources import files
 from pathlib import Path
@@ -14,6 +14,7 @@ from Foundation import NSURL, NSMakeRect, NSObject, NSRunLoopCommonModes, NSTime
 from . import news
 from .alerts import AlertStore
 from .chart import MalwareHistoryChart, run_detail
+from .display_time import local_timestamp
 from .menu_settings import edit_settings, save_settings
 from .progress import safe_text
 from .reader_window import ReaderWindow
@@ -61,7 +62,7 @@ def _review_alerts(notices):
         '\n\n'.join(
             f'{safe_text(n["path"])}\n'
             f'{"" if n["complete"] else "At least "}{n["malware"]} malware '
-            f'· {safe_text(n["finished_at"])}'
+            f'· {local_timestamp(n["finished_at"])}'
             for n in notices
         )
     )
@@ -75,14 +76,14 @@ def _latest(last, history):
         return 'No scans yet'
     run = history[-1] if history and history[-1]['finished_at'] == last['finished_at'] else None
     prefix = 'Last scan' if run else 'Latest across targets'
-    when = datetime.fromisoformat(last['finished_at']).astimezone(timezone.utc)
+    when = local_timestamp(last['finished_at'])
     count = run['malware'] if run else None
     verdict = {
         0: 'no known malware',
         1: f'{count} malware detected' if count is not None else 'known malware found',
         2: 'incomplete' if not count else f'incomplete · at least {count} malware',
     }.get(last['code'], 'failed · no result')
-    return f'{prefix}: {when:%d %b, %H:%M UTC} · {verdict}'
+    return f'{prefix}: {when} · {verdict}'
 
 
 class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
@@ -343,7 +344,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
                 elif self.last_news_refresh:
                     reader.text.setString_(
                         summary
-                        + f'\n\nLast successful refresh: {self.last_news_refresh:%Y-%m-%d %H:%M %Z}'
+                        + f'\n\n🕒  Last successful refresh: {local_timestamp(self.last_news_refresh)}'
                     )
                 if complete or not self.last_news_refresh:
                     reader.text.setString_(summary)

@@ -2,11 +2,12 @@
 
 import json
 import re
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from http.client import HTTPException
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
+from .display_time import display_date, local_timestamp
 from .progress import safe_text
 
 API = 'https://api.github.com/advisories'
@@ -42,7 +43,7 @@ def pages(kind, start, end):
 
 
 def digest(day=None, zone=None, fetch=None):
-    day = day or date.today()
+    day = day or datetime.now(zone).date()
     start, end = day_bounds(day, zone)
     entries = []
     failed = []
@@ -62,10 +63,10 @@ def digest(day=None, zone=None, fetch=None):
                 )
                 entry = '\n'.join(
                     (
-                        f'{row["ghsa_id"]} · {when.astimezone(zone):%H:%M %Z} · {row.get("severity") or "Unknown"}',
                         safe_text(row['summary']),
-                        safe_text(', '.join(packages) or 'Package unspecified'),
-                        safe_text(row['html_url']),
+                        '📦  ' + safe_text(', '.join(packages) or 'Package unspecified'),
+                        f'🕒  {local_timestamp(when, zone)} · Severity: {safe_text(row.get("severity") or "Unknown")}',
+                        f'🔗  {safe_text(row["ghsa_id"])} · {safe_text(row["html_url"])}',
                     )
                 )
                 entries.append((when, row['ghsa_id'], kind, aliases, entry))
@@ -83,19 +84,21 @@ def digest(day=None, zone=None, fetch=None):
             groups.remove(group)
         groups.append((aliases, members))
     lines = [
-        str(day),
+        f'📰  Daily security news · {day:%A}, {display_date(day)}',
         'GitHub Advisory Database · reviewed advisories and malware · all feed ecosystems',
-        'Partial or unavailable: ' + ', '.join(failed) if failed else 'Coverage complete',
+        '⚠️  Partial or unavailable: ' + ', '.join(failed) if failed else '✅  Coverage complete',
     ]
     if not failed:
-        lines.append(f'Last successful refresh: {datetime.now().astimezone():%Y-%m-%d %H:%M %Z}')
-    for kind, label in [('reviewed', 'Vulnerabilities'), ('malware', 'Malicious packages')]:
-        lines.extend(('', label))
+        lines.append(
+            f'🕒  Last successful refresh: {local_timestamp(datetime.now(timezone.utc), zone)}'
+        )
+    for kind, label in [('reviewed', '🛡️  Vulnerabilities'), ('malware', '🚨  Malicious packages')]:
         items = []
         for _, members in groups:
             category = 'malware' if any(m[2] == 'malware' for m in members) else 'reviewed'
             if kind == category:
                 items.append(max(members, key=lambda m: (m[0], m[1])))
+        lines.extend(('', f'{label} ({len(items)})'))
         lines.append(
             '\n\n'.join(m[4] for m in sorted(items, key=lambda m: (m[0], m[1]), reverse=True))
             or ('No entries retrieved.' if failed else 'None published.')
