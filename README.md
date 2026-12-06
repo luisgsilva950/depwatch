@@ -196,7 +196,17 @@ The report's `schema_version` tracks the JSON format independently of the packag
 
 Every merge into the protected `master` branch triggers a GitHub Release, including documentation changes. Actions builds the wheel and source distribution once, installs both on Linux and macOS, and publishes those files with SHA256SUMS after both jobs pass. The release notes link to the source merge and include the upgrade command. [GitHub Releases](https://github.com/luisgsilva950/depwatcher/releases)
 
-The first release is `v0.5.0`. On the development branch, `[project].version` sets the release series (`X.Y.0`). Within that series, the patch number counts first-parent commits since the series began. Squash merges advance by one. Rebased multi-commit PRs may leave gaps. To start a new minor or major series, increase the series version and update `uv.lock` in the PR. Each tag points to the tested sources with the final version in both files. When stamping is necessary, the tagged commit is a child of the merge and changes only the two version files.
+The first release was `v0.5.0`. Actions reads Conventional Commits to choose each subsequent version:
+
+| Merged change | Release bump |
+| --- | --- |
+| `feat:` or `feat(scope):` | Minor |
+| `!` before the colon, or a `BREAKING CHANGE:` or `BREAKING-CHANGE:` footer | Minor before 1.0, major from 1.0 onward. Takes precedence over the type. |
+| `fix:` and other compatible changes, including `docs:` and `ci:` | Patch |
+
+For squash merges, use the conventional PR title as the squash commit title. GitHub can default to the commit title on a single-commit PR, so check the title in the merge dialog. For a merge commit, Actions uses the strongest change in the merged commits and the GitHub merge message. For rebase merges it applies the rebased commits in order and publishes the resulting version for the push.
+
+Normal releases need no version edit. To graduate to 1.0 deliberately, set `[project].version` to `1.0.0` and update `uv.lock` in the PR. An explicit series is a floor for the calculated version. Each tag points to the tested sources with the final version in both files. When stamping is necessary, the tagged commit is a child of the merge and changes only the two version files.
 
 To recover from an interrupted run, use **Re-run failed jobs** on the original CI run. Publication resumes the draft, uploads missing assets and compares previously uploaded files byte for byte. A conflicting tag or differing file fails publication. Fix a published release with a new merge and version.
 

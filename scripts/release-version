@@ -1,24 +1,74 @@
 #!/usr/bin/env python3
-"""Allocate versions from first-parent history, independent of CI run order."""
+"""Derive SemVer from immutable Git history, including out-of-order CI runs."""
+
 import re
 import subprocess
 import tomllib
-from pathlib import Path
+
+BASE_TAG = 'v0.5.0'
+HEADER = re.compile(r'^([a-z]+)(?:\([^)]+\))?(!)?: .+')
+BREAKING_FOOTER = re.compile(r'^BREAKING[ -]CHANGE: \S', re.MULTILINE)
 
 
 def git(*args):
-    return subprocess.check_output(['git', *args], text=True).strip()
+    return subprocess.check_output(['git', *args], encoding='utf-8', errors='replace')
 
 
-series = tomllib.loads(Path('pyproject.toml').read_text())['project']['version']
-if not re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.0', series):
-    raise SystemExit('Set the release series in pyproject.toml to X.Y.0.')
-# Count from the introduction of this automation, or the start of a newer series.
-start = git('log', '--first-parent', '--diff-filter=A', '-1', '--format=%H', '--',
-            'scripts/release-version')
-if not start:
-    raise SystemExit('Release automation is missing from first-parent history.')
-change = git('log', '--first-parent', '-1', '--format=%H', '-G', '^version = ',
-             f'{start}..HEAD', '--', 'pyproject.toml')
-patch = git('rev-list', '--count', '--first-parent', f'{change or start}..HEAD')
-print(f'{series.rsplit(".", 1)[0]}.{patch}')
+def impact(message):
+    subject, _, body = message.partition('\n')
+    header = HEADER.match(subject)
+    if (header and header[2]) or BREAKING_FOOTER.search(body):
+        return 2
+    return 1 if header and header[1] == 'feat' else 0
+
+
+def next_version(version, level):
+    major, minor, patch = version
+    if level == 2 and major:
+        return major + 1, 0, 0
+    if level >= 1:
+        return major, minor + 1, 0
+    return major, minor, patch + 1
+
+
+def release_version():
+    subprocess.run(['git', 'merge-base', '--is-ancestor', BASE_TAG, 'HEAD'], check=True)
+    version = tuple(map(int, BASE_TAG[1:].split('.')))
+    commits = f'{BASE_TAG}..HEAD'
+    # Explicit new series (e.g. graduation to 1.0.0) can raise the version floor.
+    overrides = set(
+        git(
+            'log',
+            '--first-parent',
+            '--format=%H',
+            '-G',
+            '^version = ',
+            commits,
+            '--',
+            'pyproject.toml',
+        ).splitlines()
+    )
+    history = git('log', '--first-parent', '--reverse', '-z', '--format=%H%x00%P%x00%B', commits)
+    fields = history.split('\0')[:-1]
+    for i in range(0, len(fields), 3):
+        sha, parents, message = fields[i : i + 3]
+        level = impact(message)
+        parent_list = parents.split()
+        if len(parent_list) > 1:
+            # A true merge represents one release. Include the PR title GitHub
+            # puts in its merge body and the strongest change on the merged side.
+            if message.startswith('Merge pull request '):
+                level = max(level, impact(message.partition('\n')[2].lstrip()))
+            side = git('log', '-z', '--format=%B', *parent_list[1:], '--not', parent_list[0])
+            level = max(level, *(impact(msg) for msg in side.split('\0')))
+        version = next_version(version, level)
+        if sha in overrides:
+            pin = tomllib.loads(git('show', f'{sha}:pyproject.toml'))['project']['version']
+            if not re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.0', pin):
+                raise ValueError('An explicit release series must have the form X.Y.0.')
+            version = max(version, tuple(map(int, pin.split('.'))))
+    return '.'.join(map(str, version))
+
+
+if __name__ == '__main__':
+    print(release_version())
