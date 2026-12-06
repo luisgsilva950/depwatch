@@ -1,0 +1,17 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    demo-client (1.0)
+      demo-helper (~> 2)
+    demo-helper (2.0-arm64-darwin)
+    demo-helper (2.0-x86_64-linux)
+
+PLATFORMS
+  arm64-darwin
+  x86_64-linux
+
+DEPENDENCIES
+  demo-client
+
+BUNDLED WITH
+   2.6.9

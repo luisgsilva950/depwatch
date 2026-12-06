@@ -1,0 +1,16 @@
+PATH
+  remote: ../example
+  specs:
+    demo-local (1)
+
+GEM
+  remote: https://example.invalid/
+  specs:
+    demo-private (1)
+
+PLATFORMS
+  ruby
+
+DEPENDENCIES
+  demo-local!
+  demo-private!
