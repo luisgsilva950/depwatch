@@ -2,7 +2,7 @@
 
 Depwatch checks Python and npm dependencies against [OSV](https://osv.dev/). A finding tells you **which package version was flagged, which project contains it, and how it entered the dependency tree**. The report also tells you what Depwatch could not check. It looks up known advisories; it does not inspect package code or certify that a package is safe.
 
-![Depwatch terminal report showing the dependency path and four OSV advisories for lodash 4.17.20](docs/images/terminal-report.png?rev=055f02a9)
+![Depwatch terminal report showing the dependency path and four OSV advisories for lodash 4.17.20](docs/images/v0.4.0/terminal-report.png)
 
 In this `depwatch scan --tree` run, OSV returned four advisories for `lodash@4.17.20`. None was classified as known malware, so the complete scan exited with `0`. No npm package was installed or executed.
 
@@ -88,11 +88,11 @@ A directory scan skips locations such as `.git`, virtual environments and `node_
 
 Run `depwatch menubar` in a logged-in macOS session and leave it running. Look for the **shield with an eye** in the menu bar. It adapts to the menu bar appearance; a number appears beside it only when malware alerts are pending.
 
-![Depwatch terminal recording: a dependency scan finishes, then depwatch menubar starts and the shield appears in the macOS menu bar](docs/images/terminal-menubar.gif?rev=e943061f)
+![Depwatch terminal recording: a dependency scan finishes, then depwatch menubar starts and the shield appears in the macOS menu bar](docs/images/v0.4.0/terminal-menubar.gif)
 
 On first use, click the shield and choose **Choose a project…**. Select a folder or manifest and save. **Run scan now** starts a single scan; recurring scans are off until you enable them in **Settings…**. Settings also controls the interval. Expand **Advanced** for finding types, severities and dependency trees. The menu and CLI share one schedule per user.
 
-<img src="docs/images/menubar-settings.png?rev=6a376ea2" width="448" alt="Depwatch Settings with a project picker, scan interval, recurring scans control and collapsed Advanced options">
+<img src="docs/images/v0.4.0/menubar-settings.png" width="448" alt="Depwatch Settings with a project picker, scan interval, recurring scans control and collapsed Advanced options">
 
 ```sh
 depwatch schedule set --every 6h -- scan "$HOME/projects/my-app" --type malware
@@ -106,13 +106,13 @@ depwatch schedule disable               # Stop recurring scans; keep settings
 
 Open the Depwatch menu to see the selected target, the latest scan verdict and the trend across runs. In this **demo history**, the latest scan completed with two known malware occurrences. The `2` beside the shield shows the pending count; `2+` would mean at least two.
 
-<img src="docs/images/menubar-history.png?rev=b02535f6" width="360" alt="Open Depwatch menu for demo-project: latest scan found malware; eight runs are plotted, including clean, incomplete and failed runs.">
+<img src="docs/images/v0.4.0/menubar-history.png" width="360" alt="Open Depwatch menu for demo-project: latest scan found malware; eight runs are plotted, including clean, incomplete and failed runs.">
 
 Open **History** for the latest report, chart range and individual runs. Choose **Run details · oldest first** for timestamps and counts. In this example, the 11:00 UTC scan found *at least two* occurrences; the 12:00 scan failed without a result. Neither means zero.
 
-<img src="docs/images/menubar-history-options.png?rev=d1d9618e" width="212" alt="History submenu with Open latest report, Run details and Chart range">
+<img src="docs/images/v0.4.0/menubar-history-options.png" width="212" alt="History submenu with Open latest report, Run details and Chart range">
 
-<img src="docs/images/menubar-run-details.png?rev=f556b731" width="408" alt="Run details for eight demo scans: 11:00 UTC is incomplete with at least two malware occurrences, 12:00 failed, and 15:00 completed with two.">
+<img src="docs/images/v0.4.0/menubar-run-details.png" width="408" alt="Run details for eight demo scans: 11:00 UTC is incomplete with at least two malware occurrences, 12:00 failed, and 15:00 completed with two.">
 
 The menu chart shows the last 10, 25 or 50 scheduled runs for the selected target, including **Run scan now**. Bars count malware occurrences *before* filtering. An incomplete run shows only what was found; a failed run without a report is not a zero. One-off `depwatch scan` commands can raise alerts but do not enter the chart.
 
