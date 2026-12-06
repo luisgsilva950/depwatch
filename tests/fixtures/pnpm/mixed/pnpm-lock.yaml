@@ -1,0 +1,19 @@
+lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      helper: {version: '2.0.0'}
+      unverified: {version: '1.0.0'}
+      internal: {version: '1.0.0'}
+      local: {version: 'link:../vendor'}
+packages:
+  helper@2.0.0:
+    resolution: {tarball: 'https://registry.npmjs.org/helper/-/helper-2.0.0.tgz'}
+  unverified@1.0.0:
+    resolution: {integrity: sha512-example}
+  internal@1.0.0:
+    resolution: {tarball: 'https://private.invalid/internal/-/internal-1.0.0.tgz'}
+snapshots:
+  helper@2.0.0: {}
+  unverified@1.0.0: {}
+  internal@1.0.0: {}
