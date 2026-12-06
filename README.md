@@ -19,7 +19,7 @@ DepWatcher looks up advisories, not package contents. **“No known malware” i
 |---|---|---|
 | [Scan inputs](#what-gets-checked) | Python (requirements files, Pipenv, Poetry, uv), JavaScript (npm, pnpm) and Ruby (Bundler) | Yarn Classic and modern Yarn ([#12](https://github.com/luisgsilva950/depwatcher/issues/12)) |
 | Scanner CLI | Linux and macOS, tested in CI | Native Windows with PowerShell ([#17](https://github.com/luisgsilva950/depwatcher/issues/17)) |
-| Installation | From a checkout with `uv tool install .` or `pipx install .` | PyPI distribution ([#6](https://github.com/luisgsilva950/depwatcher/issues/6)) and Homebrew tap ([#7](https://github.com/luisgsilva950/depwatcher/issues/7)) |
+| Installation | [Homebrew on Apple silicon](#homebrew-on-apple-silicon), or from a checkout with `uv tool install .` or `pipx install .` | PyPI distribution ([#6](https://github.com/luisgsilva950/depwatcher/issues/6)) |
 
 ## First scan
 
@@ -36,6 +36,20 @@ uv run --locked depwatcher scan --tree tests/fixtures/monorepo/frontend/package-
 The screenshot uses the same lockfile, with progress redirected to `scan.log`. There are **four occurrences but only three lookups**: both parents use `demo-leaf@2.0.0`. OSV returned no advisories in this run; future results can change.
 
 For a `depwatcher` command on your `PATH`, run `uv tool install .` (or `pipx install .`) from the checkout. If needed, run `uv tool update-shell` and open a new terminal. PyPI publication is tracked in [#6](https://github.com/luisgsilva950/depwatcher/issues/6).
+
+### Homebrew on Apple silicon
+
+This repository also serves as the Homebrew tap. Register it once, then install the formula:
+
+```sh
+brew tap luisgsilva950/depwatcher https://github.com/luisgsilva950/depwatcher.git
+brew install luisgsilva950/depwatcher/depwatcher
+depwatcher --version
+```
+
+The formula installs the release wheel and its pinned dependencies in a private Python environment. Recurring scans start disabled. The tap tests the scanner and menu-bar startup on macOS 26 (Apple silicon).
+
+To upgrade, run `brew update` and `brew upgrade depwatcher`. If recurring scans are enabled, run `depwatcher schedule disable` before the upgrade and `depwatcher schedule enable` afterward so launchd uses the new executable. To uninstall, disable any active schedule, run `brew uninstall depwatcher`, then `brew untap luisgsilva950/depwatcher`.
 
 ### Upgrading from Depwatch 0.4.x
 
@@ -209,6 +223,10 @@ For squash merges, use the conventional PR title as the squash commit title. Git
 Normal releases need no version edit. To graduate to 1.0 deliberately, set `[project].version` to `1.0.0` and update `uv.lock` in the PR. An explicit series is a floor for the calculated version. Each tag points to the tested sources with the final version in both files. When stamping is necessary, the tagged commit is a child of the merge and changes only the two version files.
 
 To recover from an interrupted run, use **Re-run failed jobs** on the original CI run. Publication resumes the draft, uploads missing assets and compares previously uploaded files byte for byte. A conflicting tag or differing file fails publication. Fix a published release with a new merge and version.
+
+### Updating the Homebrew formula
+
+Promote a verified release by opening a PR against `Formula/depwatcher.rb`. Point its URL at the published wheel and copy its digest from that release’s `SHA256SUMS`. Compare the tagged `uv.lock` to the formula resources and update wheel URLs and hashes for any changed runtime dependencies, including Cocoa on macOS. The Homebrew workflow installs the candidate and runs the formula tests and audit before promotion. The formula version follows its wheel URL.
 
 ## Development
 
