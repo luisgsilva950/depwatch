@@ -8,8 +8,8 @@ class Depwatcher < Formula
   license "MIT"
 
   depends_on arch: :arm64
-  depends_on :macos
   depends_on "libyaml"
+  depends_on :macos
   depends_on "python@3.14"
 
   resource "cvss" do
