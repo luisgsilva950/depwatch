@@ -1,0 +1,36 @@
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "depwatch"
+version = "0.3.0"
+description = "Dependency auditing with package paths and explicit scan coverage"
+requires-python = ">=3.10"
+readme = "README.md"
+dependencies = [
+    "packaging>=24.2",
+    "pip>=25.1,<27",
+    "cvss>=3.6,<4",
+    "pyobjc-framework-Cocoa>=10.3,<13; sys_platform == 'darwin'",
+]
+
+[project.scripts]
+depwatch = "depwatch.cli:main"
+
+[dependency-groups]
+dev = ["ruff==0.17.6"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["src"]
+extend-exclude = ["dist", "build"]
+
+[tool.ruff.lint]
+# Import placement and ordering, Python errors, common bugs, whitespace.
+select = ["E4", "E7", "E9", "F", "I", "B0", "PLC0415", "W29"]
+
+[tool.ruff.format]
+quote-style = "single"
+line-ending = "lf"

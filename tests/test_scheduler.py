@@ -1,0 +1,154 @@
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from importlib import import_module
+from pathlib import Path
+from unittest.mock import patch
+
+from depwatch.cli import main
+
+
+@unittest.skipUnless(sys.platform == 'darwin', 'macOS LaunchAgent')
+class ScheduleTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.Schedule = import_module('depwatch.scheduler').Schedule
+        self.schedule = self.Schedule(
+            state_dir=self.root / 'state', launch_agents_dir=self.root / 'agents'
+        )
+        self.config = dict(path=str(self.root), interval=3600, types=[], severities=[], tree=False)
+        home = patch.dict(os.environ, HOME=str(self.root))
+        home.start()
+        self.addCleanup(home.stop)
+
+    def test_cli_set_is_disabled_absolute_and_no_shell(self):
+        target = self.root / 'project $(echo not-a-command)'
+        target.mkdir()
+        stdout = io.StringIO()
+        with (
+            patch('depwatch.scheduler.Schedule', return_value=self.schedule),
+            redirect_stdout(stdout),
+            redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(
+                main(
+                    [
+                        'schedule',
+                        'set',
+                        '--every',
+                        '6h',
+                        '--',
+                        'scan',
+                        str(target),
+                        '--severity',
+                        'high',
+                        '--tree',
+                    ]
+                ),
+                0,
+            )
+            for args in (
+                ['--every', '0h', '--', 'scan', str(target)],
+                ['--every', '1m', '--', 'echo', 'bad'],
+            ):
+                with self.assertRaises(SystemExit) as e:
+                    main(['schedule', 'set', *args])
+                self.assertEqual(e.exception.code, 2)
+        self.assertFalse(self.schedule.plist.exists())
+        self.assertEqual(
+            json.loads(self.schedule.config_path.read_text()),
+            {
+                **self.config,
+                'interval': 21600,
+                'path': str(target.resolve()),
+                'severities': ['high'],
+                'tree': True,
+            },
+        )
+
+    def test_real_scan_reports_and_overlap(self):
+        self.schedule.configure(self.config)
+        self.assertEqual(self.schedule.run(), 2)  # no supported manifest
+        previous = json.loads(self.schedule.report.read_bytes())
+        self.assertFalse(previous['coverage']['complete'])
+        (self.root / 'package-lock.json').write_text('{"lockfileVersion":3,"packages":{"":{}}}')
+        self.assertEqual(self.schedule.run(), 0)
+        self.assertTrue(json.loads(self.schedule.report.read_bytes())['coverage']['complete'])
+        with self.schedule._lock('running.lock'):
+            with self.assertRaisesRegex(RuntimeError, 'already running'):
+                self.schedule.run()
+        self.schedule.exe = str(self.root / 'missing-executable')
+        with self.assertRaises(FileNotFoundError):
+            self.schedule.run()
+        self.assertTrue(json.loads(self.schedule.report.read_bytes())['coverage']['complete'])
+        self.assertIsNone(json.loads(self.schedule.last.read_bytes())['code'])
+        self.assertEqual(
+            [(r['code'], r['malware']) for r in self.history()], [(2, 0), (0, 0), (None, None)]
+        )
+
+    def scan_report(self, code, findings, *, filters=None, during_scan=None):
+        report = {'findings': findings, 'coverage': {'complete': code != 2}}
+        if filters is not None:
+            report['filters'] = filters
+
+        def scan(args, *, stdout, **kwargs):
+            if during_scan:
+                during_scan()
+            stdout.write(json.dumps(report).encode())
+            return subprocess.CompletedProcess(args, code)
+
+        with patch('depwatch.scheduler.subprocess.run', side_effect=scan):
+            self.assertEqual(self.schedule.run(), code)
+
+    def history(self):
+        with patch.object(self.schedule, '_loaded', return_value=False):
+            return self.schedule.status()['history']
+
+    def test_history_keeps_prefilter_and_partial_counts_with_original_target(self):
+        self.schedule.configure(self.config)
+        self.schedule.last.write_text('{"code":0,"finished_at":"2024-01-01T00:00:00+00:00"}')
+        self.assertEqual(self.history(), [])  # An old last-run has no known count.
+        malware = {'type': 'malware', 'id': 'MAL-1'}
+        vuln = {'type': 'vulnerability', 'id': 'GHSA-test'}
+        self.scan_report(2, [malware, vuln, malware])
+        other = self.root / 'other'
+        other.mkdir()
+        self.scan_report(
+            1,
+            [vuln],
+            filters={'malware': 3},
+            during_scan=lambda: self.schedule.configure({**self.config, 'path': str(other)}),
+        )
+        self.assertEqual(self.history(), [])
+        self.scan_report(0, [vuln])
+        self.assertEqual([r['malware'] for r in self.history()], [0])
+
+        alias = self.root / 'alias'
+        alias.symlink_to(self.root, target_is_directory=True)
+        self.schedule.configure({**self.config, 'path': str(alias)})
+        history = self.history()
+        self.assertEqual([(r['code'], r['malware']) for r in history], [(2, 2), (1, 3)])
+        for record in history:
+            self.assertEqual(set(record), {'code', 'finished_at', 'malware'})
+            self.assertTrue(record['finished_at'].endswith('+00:00'))
+
+    def test_history_keeps_only_the_latest_fifty_runs_in_order(self):
+        self.schedule.configure(self.config)
+        for count in range(1, 53):
+            self.scan_report(1, [], filters={'malware': count})
+        self.assertEqual([r['malware'] for r in self.history()], list(range(3, 53)))
+
+    def test_refuses_to_overwrite_unrelated_agent(self):
+        self.schedule.configure(self.config)
+        self.schedule.plist.parent.mkdir()
+        self.schedule.plist.write_text('not a depwatch plist')
+        with self.assertRaises(ValueError):
+            self.schedule.enable()
+        self.assertEqual(self.schedule.plist.read_text(), 'not a depwatch plist')

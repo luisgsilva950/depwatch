@@ -1,0 +1,224 @@
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from packaging.markers import default_environment
+from packaging.requirements import Requirement
+
+from depwatch.adapters.python import _VersionNotFound
+from depwatch.alerts import AlertStore
+from depwatch.cli import main
+
+FIXTURE = Path(__file__).resolve().parent / 'fixtures' / 'monorepo'
+BACKEND = 'backend/requirements.txt'
+FRONTEND = 'frontend/package-lock.json'
+PIN = ('PyPI', 'demo-client', '1.2.0')
+PY_LEAF = ('PyPI', 'demo-helper', '2.1.0')
+JS_LEAF = ('npm', 'demo-leaf', '2.0.0')
+# Fictional advisory identifiers, returned only by the in-process OSV double.
+ADVISORIES = {PIN: 'MAL-2099-101', PY_LEAF: 'MAL-2099-102', JS_LEAF: 'MAL-2099-103'}
+
+
+def pip_item(coord, requested, dependencies):
+    _, name, version = coord
+    wheel = f'{name.replace("-", "_")}-{version}-py3-none-any.whl'
+    return {
+        'download_info': {
+            'url': f'https://files.pythonhosted.org/packages/{wheel}',
+            'archive_info': {'hashes': {'sha256': 'a' * 64}},
+        },
+        'is_direct': False,
+        'is_yanked': False,
+        'requested': requested,
+        'metadata': {
+            'metadata_version': '2.1',
+            'name': name,
+            'version': version,
+            'requires_dist': dependencies,
+        },
+    }
+
+
+class ScanAcceptance(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        alerts = patch(
+            'depwatch.cli.AlertStore', return_value=AlertStore(Path(tmp.name) / 'alerts')
+        )
+        alerts.start()
+        self.addCleanup(alerts.stop)
+        self.root = shutil.copytree(FIXTURE, Path(tmp.name) / 'repo')
+        self.queries = []
+        osv = patch('depwatch.osv.request_batch', side_effect=self.batch)
+        osv.start()
+        self.addCleanup(osv.stop)
+        resolver = patch(
+            'depwatch.adapters.python.resolve',
+            return_value={
+                'version': '1',
+                'pip_version': '24.3',
+                'environment': default_environment(),
+                'install': [
+                    pip_item(PIN, True, ['demo-helper>=2,<3']),
+                    pip_item(PY_LEAF, False, []),
+                ],
+            },
+        )
+        self.resolve = resolver.start()
+        self.addCleanup(resolver.stop)
+
+    def batch(self, queries):
+        results = []
+        for query in queries:
+            package = query['package']
+            coord = (package['ecosystem'], package['name'], query['version'])
+            self.queries.append(coord)
+            advisory = ADVISORIES.get(coord)
+            results.append(
+                {'vulns': [{'id': advisory, 'modified': '2026-01-01T00:00:00Z'}]}
+                if advisory
+                else {}
+            )
+        return {'results': results}
+
+    def scan(self, cwd, *targets):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        previous = Path.cwd()
+        try:
+            os.chdir(cwd)
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = main(['scan', *targets, '--format', 'json'])
+        finally:
+            os.chdir(previous)
+        return code, json.loads(stdout.getvalue())
+
+    def hits(self, report, coord, project):
+        return [
+            f
+            for f in report['findings']
+            if f['project'] == project
+            and (f['ecosystem'], f['package'], f['version']) == coord
+            and f['id'] == ADVISORIES[coord]
+        ]
+
+    def assert_path(self, hit, parent, child):
+        labels = hit['path']
+        self.assertIsInstance(labels, list)
+        self.assertTrue(
+            any(
+                parent in label and any(child in tail for tail in labels[i + 1 :])
+                for i, label in enumerate(labels)
+            ),
+            labels,
+        )
+
+    def assert_npm_paths(self, report):
+        hits = self.hits(report, JS_LEAF, FRONTEND)
+        self.assertEqual(len(hits), 2)
+        self.assertNotEqual(hits[0]['occurrence'], hits[1]['occurrence'])
+        for parent in ('demo-left', 'demo-right'):
+            matching = [hit for hit in hits if any(parent in s for s in hit['path'][:-1])]
+            self.assertEqual(len(matching), 1)
+            self.assert_path(matching[0], parent, 'demo-leaf')
+        self.assertEqual(self.queries.count(JS_LEAF), 1)
+
+    def test_monorepo_discovers_projects_and_preserves_paths(self):
+        code, report = self.scan(self.root)
+        self.assertEqual(code, 1, report)
+        self.assertIn('schema_version', report)
+        self.assertTrue(report['coverage']['complete'])
+        self.assertEqual(report['errors'], [])
+        self.assertCountEqual([p['id'] for p in report['projects']], [BACKEND, FRONTEND])
+        self.resolve.assert_called_once()
+        for project in report['projects']:
+            self.assertTrue(project['entry'])
+            self.assertTrue(project['basis'])
+        hits = self.hits(report, PY_LEAF, BACKEND)
+        self.assertEqual(len(hits), 1)
+        self.assert_path(hits[0], 'demo-client', 'demo-helper')
+        self.assert_npm_paths(report)
+
+    def test_python_failure_retains_active_pin_and_other_project(self):
+        self.resolve.side_effect = RuntimeError('simulated pip failure')
+        code, report = self.scan(self.root)
+        self.assertEqual(code, 2, report)
+        self.assertFalse(report['coverage']['complete'])
+        self.assertTrue(report['errors'])
+        self.assertEqual(len(self.hits(report, PIN, BACKEND)), 1)
+        self.assert_npm_paths(report)
+
+    def test_missing_pin_is_conclusive_but_osv_must_still_answer(self):
+        self.resolve.side_effect = _VersionNotFound(Requirement('demo-client==1.2.0'))
+        for response, expected in (
+            ({'results': [{}]}, 0),
+            ({'results': [{'vulns': [{'id': ADVISORIES[PIN]}]}]}, 1),
+            (None, 2),
+        ):
+            with (
+                self.subTest(expected=expected),
+                patch('depwatch.osv.request_batch', return_value=response),
+            ):
+                code, report = self.scan(self.root, BACKEND)
+            self.assertEqual(code, expected)
+            self.assertEqual(report['coverage']['complete'], expected != 2)
+            self.assertEqual(report['coverage']['unique_queries'], 1)
+            self.assertEqual(report['coverage']['not_found'][0]['package'], 'demo-client')
+            self.assertEqual(bool(report['errors']), expected == 2)
+
+    def test_text_distinguishes_partial_resolution_from_successful_osv_lookups(self):
+        self.resolve.side_effect = RuntimeError('pip resolution failed (exit 1).')
+        with patch(
+            'depwatch.osv.request_batch', side_effect=lambda qs: {'results': [{} for _ in qs]}
+        ):
+            out = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                code = main(['scan', str(self.root)])
+        text = out.getvalue()
+        self.assertEqual(code, 2)
+        self.assertIn('⚠️  Scan incomplete · 2 projects · OSV lookups: 4/4', text)
+        self.assertIn('Unchecked dependencies remain unknown', text)
+        backend = text.split(BACKEND, 1)[1].split(FRONTEND, 1)[0]
+        self.assertIn('pip resolution failed', backend)
+        self.assertIn('requirements-app.txt:1', backend)
+        self.assertNotIn(str(self.root), text)
+        self.assertNotIn('platform_version=', text)
+
+    def test_private_registry_is_reported_but_never_queried(self):
+        path = self.root / FRONTEND
+        lock = json.loads(path.read_text(encoding='utf-8'))
+        lock['packages']['']['dependencies']['internal-only'] = '1.0.0'
+        lock['packages']['node_modules/internal-only'] = {
+            'version': '1.0.0',
+            'resolved': 'https://registry.example.invalid/internal-only/-/internal-only-1.0.0.tgz',
+        }
+        path.write_text(json.dumps(lock), encoding='utf-8')
+        code, report = self.scan(self.root)
+        self.assertEqual(code, 2, report)
+        self.assertFalse(report['coverage']['complete'])
+        self.assertTrue(
+            any(
+                s['project'] == FRONTEND and 'internal-only' in s['package'] and s['reason'].strip()
+                for s in report['coverage']['skipped']
+            )
+        )
+        self.assertNotIn('internal-only', [name for _, name, _ in self.queries])
+        self.assert_npm_paths(report)
+
+    def test_empty_directory_has_explained_incomplete_report(self):
+        empty = self.root / 'empty'
+        empty.mkdir()
+        code, report = self.scan(empty)
+        self.assertEqual(code, 2, report)
+        self.assertEqual(report['projects'], [])
+        self.assertEqual(report['findings'], [])
+        self.assertFalse(report['coverage']['complete'])
+        self.assertTrue(report['errors'] or any(s['reason'] for s in report['coverage']['skipped']))
+        self.resolve.assert_not_called()
+        self.assertEqual(self.queries, [])

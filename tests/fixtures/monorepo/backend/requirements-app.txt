@@ -1,0 +1,1 @@
+demo-client==1.2.0 ; python_version >= '3.10'
