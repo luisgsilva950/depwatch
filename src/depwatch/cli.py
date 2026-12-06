@@ -5,6 +5,7 @@ import json
 import os
 import sys
 from collections import defaultdict
+from importlib.metadata import version
 from importlib.resources import files
 from itertools import chain
 from pathlib import Path
@@ -40,6 +41,12 @@ def _parser():
     p = Parser(
         prog='depwatch',
         description='🔎  Check project dependencies for known malware and other OSV advisories.',
+    )
+    p.add_argument(
+        '--version',
+        action='version',
+        version=f'%(prog)s {version("depwatch")}',
+        help='📦  Show the installed version and exit.',
     )
     p.add_argument(
         '--zsh-plugin', action='store_true', help='🐚  Print the optional Zsh completion plugin.'
