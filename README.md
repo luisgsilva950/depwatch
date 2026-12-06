@@ -106,6 +106,21 @@ depwatch schedule enable                # Start recurring scans
 depwatch schedule disable               # Stop recurring scans; keep settings
 ```
 
+### Expand the scan overview
+
+Choose **Expand scan overview…** in the shield menu to open a resizable window. The header shows the latest verdict. The chart shows up to 50 scheduled runs for the configured target, oldest first. Scroll below it for the schedule interval, agent status, targets with pending alerts, and individual runs in reverse chronological order.
+
+<img src="docs/images/overview/overview-history.png" width="680" alt="Expanded Depwatch window showing sample-project, a five-run malware chart, an hourly schedule and pending alerts.">
+
+**Refresh** rereads local status. You can leave this window open while using the menu, or close and reopen it. Alerts stay pending until you review them.
+
+<details>
+<summary>Overview before choosing a project</summary>
+
+<img src="docs/images/overview/overview-empty.png" width="680" alt="First-use overview with no project configured and no scheduled runs recorded.">
+
+</details>
+
 ### Read the run history
 
 Open **History → Run details · oldest first** for timestamps and counts. In the demo below, the 11:00 UTC scan found *at least two* malware occurrences; the 12:00 scan failed without producing a result. Neither means zero.
