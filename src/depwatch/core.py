@@ -127,7 +127,7 @@ def scan(target: Path, tree=False):
         errors.append(
             {
                 'project': None,
-                'message': f'⚠️  {why}: {target}. Expected requirements*.txt or package-lock.json.',
+                'message': f'⚠️  {why}: {target}. Expected requirements*.txt, package-lock.json or Pipfile.lock.',
             }
         )
 
