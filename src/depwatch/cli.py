@@ -126,6 +126,13 @@ def _final_report(report):
         f'📊  Finding occurrences shown: {len(findings)} · known malware: {malware}'
         f' · other OSV advisories: {len(findings) - malware}'
     )
+    detected = report.get('filters', {}).get('malware', malware)
+    if detected:
+        print('🚨  Known malware detected. Review the affected packages and dependency paths.')
+    elif not coverage['complete']:
+        print('🧩  Coverage has gaps. Review the diagnostics above before trusting this scan.')
+    elif total:
+        print('🛡️  No known malware detected in the checked packages.')
     if selection := report.get('filters'):
         print(
             f'🔎  Filters: showing {len(report["findings"])}/{selection["total"]} finding occurrences · malware before filtering: {selection["malware"]}'

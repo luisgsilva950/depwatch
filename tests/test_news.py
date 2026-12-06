@@ -50,7 +50,8 @@ class DailyNews(unittest.TestCase):
         self.assertNotIn('tomorrow', summary)
         self.assertNotIn('old', summary)
         self.assertIn('Unknown', summary)
-        self.assertIn('Malicious packages\nGHSA-example', summary)
+        self.assertIn('🚨  Malicious packages (1)', summary)
+        self.assertIn('8 Mar 2026, 00:00 EST', summary)
         with (
             patch.object(news, 'digest', return_value=(summary, complete)),
             redirect_stdout(io.StringIO()) as out,
