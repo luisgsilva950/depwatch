@@ -1,4 +1,4 @@
-"""Native macOS menu for the per-user depwatch schedule."""
+"""Native macOS menu for the per-user depwatcher schedule."""
 
 from datetime import datetime
 from functools import partial
@@ -25,10 +25,10 @@ _ERRORS = (ValueError, OSError, RuntimeError, SubprocessError)
 
 
 def _shield_icon(size):
-    data = files('depwatch').joinpath('depwatch.svg').read_bytes()
+    data = files('depwatcher').joinpath('depwatch.svg').read_bytes()
     image = A.NSImage.alloc().initWithData_(data)
     if image is None:
-        raise RuntimeError('Cannot load the Depwatch icon.')
+        raise RuntimeError('Cannot load the DepWatcher icon.')
     image.setSize_((size, size))
     image.setTemplate_(True)
     return image
@@ -106,14 +106,14 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         button = self.item.button()
         button.setImage_(_shield_icon(18))
         button.setImagePosition_(A.NSImageLeft)
-        button.setAccessibilityLabel_('Depwatch')
-        button.setToolTip_('Depwatch · Dependency scan schedule')
-        self.menu = A.NSMenu.alloc().initWithTitle_('Depwatch')
+        button.setAccessibilityLabel_('DepWatcher')
+        button.setToolTip_('DepWatcher · Dependency scan schedule')
+        self.menu = A.NSMenu.alloc().initWithTitle_('DepWatcher')
         self.menu.setAutoenablesItems_(False)
         self.menu.setDelegate_(self)
 
         self.header = A.NSView.alloc().initWithFrame_(NSMakeRect(0, 0, 360, 48))
-        self.target_label = A.NSTextField.labelWithString_('Depwatch')
+        self.target_label = A.NSTextField.labelWithString_('DepWatcher')
         self.target_label.setFont_(A.NSFont.boldSystemFontOfSize_(14))
         self.target_label.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
         self.verdict_label = A.NSTextField.wrappingLabelWithString_('Reading schedule…')
@@ -152,7 +152,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         self.add_item('Security news…', 'showNews:')
         self.settings = self.add_item('Settings…', 'editSettings:')
         self.menu.addItem_(A.NSMenuItem.separatorItem())
-        self.add_item('Quit Depwatch', 'quitMenu:')
+        self.add_item('Quit DepWatcher', 'quitMenu:')
         self.item.setMenu_(self.menu)
         self.refresh_notices(display=True)
         # Poll local notices only. Schedule.status() may call launchctl.
@@ -179,7 +179,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         state = self.snapshot or {}
         config = state.get('config')
         path = Path(config['path']) if config else None
-        target = safe_text(path.name or str(path)) if path else 'Depwatch'
+        target = safe_text(path.name or str(path)) if path else 'DepWatcher'
         self.target_label.setStringValue_(target)
         self.target_label.setToolTip_(safe_text(path) if path else None)
         last = state.get('last')
@@ -255,10 +255,10 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         count = f'{total}+' if any(not n['complete'] for n in notices) else str(total)
         button.setTitle_(count if notices else '')
         description = (
-            f'Depwatch: {count} malware detections pending review' if notices else 'Depwatch'
+            f'DepWatcher: {count} malware detections pending review' if notices else 'DepWatcher'
         )
         button.setAccessibilityLabel_(description)
-        button.setToolTip_(description if notices else 'Depwatch · Dependency scan schedule')
+        button.setToolTip_(description if notices else 'DepWatcher · Dependency scan schedule')
         # A polling tick must never change the IDs behind an open menu action.
         if not display:
             return
@@ -325,7 +325,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
                         [NSRunLoopCommonModes, A.NSEventTrackingRunLoopMode],
                     )
 
-        self.worker = Thread(target=work, name='depwatch-schedule')
+        self.worker = Thread(target=work, name='depwatcher-schedule')
         self.worker.start()
 
     def finishWork_(self, callback):
@@ -384,7 +384,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
                         'finishWork:', finish, False
                     )
 
-        Thread(target=work, name='depwatch-news', daemon=True).start()
+        Thread(target=work, name='depwatcher-news', daemon=True).start()
 
     def scanNow_(self, sender):
         self.start('Scan in progress…', self.schedule.run)

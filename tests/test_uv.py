@@ -2,8 +2,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from depwatch.adapters import uv
-from depwatch.core import exit_code, scan
+from depwatcher.adapters import uv
+from depwatcher.core import exit_code, scan
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'uv'
 
@@ -39,7 +39,7 @@ class UvScan(unittest.TestCase):
                 ]
             }
 
-        with patch('depwatch.osv.request_batch', side_effect=batch):
+        with patch('depwatcher.osv.request_batch', side_effect=batch):
             report = scan(path, tree=True)
         return report, [(r['package'], r['version']) for r in queries]
 
@@ -70,7 +70,7 @@ class UvScan(unittest.TestCase):
         self.assertEqual(queries, [({'ecosystem': 'PyPI', 'name': 'demo-helper'}, '1')])
 
     def test_unsupported_lock_and_unavailable_osv(self):
-        with patch('depwatch.osv.request_batch', side_effect=OSError('offline')) as request:
+        with patch('depwatcher.osv.request_batch', side_effect=OSError('offline')) as request:
             self.assertEqual(exit_code(scan(FIXTURES / 'unsupported')), 2)
             request.assert_not_called()
             self.assertEqual(exit_code(scan(FIXTURES / 'public')), 2)

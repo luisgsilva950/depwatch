@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from depwatch.core import exit_code, scan
+from depwatcher.core import exit_code, scan
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'pipenv'
 
@@ -20,7 +20,7 @@ class PipenvScan(unittest.TestCase):
                 ]
             }
 
-        with patch('depwatch.osv.request_batch', side_effect=batch):
+        with patch('depwatcher.osv.request_batch', side_effect=batch):
             return scan(FIXTURES / target, tree=True)
 
     def test_public_transitive_pin_in_two_groups(self):
@@ -53,7 +53,7 @@ class PipenvScan(unittest.TestCase):
         self.assertEqual(len(report['findings']), 1)
 
     def test_unsupported_format_and_failed_lookup_are_incomplete(self):
-        with patch('depwatch.osv.request_batch', side_effect=OSError('offline')) as request:
+        with patch('depwatcher.osv.request_batch', side_effect=OSError('offline')) as request:
             self.assertEqual(exit_code(scan(FIXTURES / 'unsupported')), 2)
             request.assert_not_called()
             report = scan(FIXTURES / 'public')

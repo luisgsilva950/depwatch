@@ -10,7 +10,7 @@ from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
 
-from depwatch.cli import main
+from depwatcher.cli import main
 
 
 @unittest.skipUnless(sys.platform == 'darwin', 'macOS LaunchAgent')
@@ -19,7 +19,7 @@ class ScheduleTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.Schedule = import_module('depwatch.scheduler').Schedule
+        self.Schedule = import_module('depwatcher.scheduler').Schedule
         self.schedule = self.Schedule(
             state_dir=self.root / 'state', launch_agents_dir=self.root / 'agents'
         )
@@ -33,7 +33,7 @@ class ScheduleTests(unittest.TestCase):
         target.mkdir()
         stdout = io.StringIO()
         with (
-            patch('depwatch.scheduler.Schedule', return_value=self.schedule),
+            patch('depwatcher.scheduler.Schedule', return_value=self.schedule),
             redirect_stdout(stdout),
             redirect_stderr(io.StringIO()),
         ):
@@ -104,7 +104,7 @@ class ScheduleTests(unittest.TestCase):
             stdout.write(json.dumps(report).encode())
             return subprocess.CompletedProcess(args, code)
 
-        with patch('depwatch.scheduler.subprocess.run', side_effect=scan):
+        with patch('depwatcher.scheduler.subprocess.run', side_effect=scan):
             self.assertEqual(self.schedule.run(), code)
 
     def history(self):
@@ -148,7 +148,7 @@ class ScheduleTests(unittest.TestCase):
     def test_refuses_to_overwrite_unrelated_agent(self):
         self.schedule.configure(self.config)
         self.schedule.plist.parent.mkdir()
-        self.schedule.plist.write_text('not a depwatch plist')
+        self.schedule.plist.write_text('not a depwatcher plist')
         with self.assertRaises(ValueError):
             self.schedule.enable()
-        self.assertEqual(self.schedule.plist.read_text(), 'not a depwatch plist')
+        self.assertEqual(self.schedule.plist.read_text(), 'not a depwatcher plist')

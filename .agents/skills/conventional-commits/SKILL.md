@@ -1,6 +1,6 @@
 ---
 name: conventional-commits
-description: Use when splitting changes into commits, writing or reviewing commit messages, or choosing a squash title in Depwatch.
+description: Use when splitting changes into commits, writing or reviewing commit messages, or choosing a squash title in DepWatcher.
 ---
 
 Use [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/). Write an English subject in the form `type(scope): description`; omit `(scope)` when it adds no information. Use a concrete verb and describe one independently reviewable change.

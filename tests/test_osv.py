@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-from depwatch import osv
-from depwatch.model import Coord
+from depwatcher import osv
+from depwatcher.model import Coord
 
 
 class ProviderTests(unittest.TestCase):

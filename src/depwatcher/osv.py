@@ -22,7 +22,7 @@ def request_batch(queries: list[dict]) -> dict:
     req = Request(
         URL,
         data=json.dumps({'queries': queries}).encode(),
-        headers={'Content-Type': 'application/json', 'User-Agent': 'depwatch/0.1'},
+        headers={'Content-Type': 'application/json', 'User-Agent': 'depwatcher/0.1'},
     )
     return _read_json(req)
 
@@ -42,7 +42,7 @@ _VECTORS = {'CVSS_V2': CVSS2, 'CVSS_V3': CVSS3, 'CVSS_V4': CVSS4}
 def advisory_detail(identifier):
     url = 'https://api.osv.dev/v1/vulns/' + quote(identifier, safe='')
     progress('📡  OSV severity: GET %s', url)
-    detail = _read_json(Request(url, headers={'User-Agent': 'depwatch/0.1'}))
+    detail = _read_json(Request(url, headers={'User-Agent': 'depwatcher/0.1'}))
     if not isinstance(detail, dict) or detail.get('id') != identifier:
         raise ValueError('❌  Invalid OSV advisory detail.')
     return detail

@@ -15,7 +15,7 @@ from pathlib import Path
 )
 class MenuIntegration(unittest.TestCase):
     def test_visible_history_ranges_and_unread_badge(self):
-        ui = import_module('depwatch.menubar')
+        ui = import_module('depwatcher.menubar')
         cocoa = import_module('Foundation')
         app = ui.A.NSApplication.sharedApplication()
         app.setActivationPolicy_(ui.A.NSApplicationActivationPolicyAccessory)
@@ -174,7 +174,7 @@ class MenuIntegration(unittest.TestCase):
                 self.assertEqual(store.pending(), [])
                 self.assertEqual(button.title(), '')
                 self.assertTrue(button.image().isTemplate())
-                self.assertEqual(button.accessibilityLabel(), 'Depwatch')
+                self.assertEqual(button.accessibilityLabel(), 'DepWatcher')
                 self.assertIn('no known malware', controller.verdict_label.stringValue())
                 # The global last scan survives a target switch; the chart must not.
                 schedule.path = root / 'unscanned'

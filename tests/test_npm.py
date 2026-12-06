@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from depwatch.adapters import npm
-from depwatch.model import Coord
+from depwatcher.adapters import npm
+from depwatcher.model import Coord
 
 
 def package(name, version='1.2.3', **fields):

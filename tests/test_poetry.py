@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from depwatch.core import exit_code, scan
+from depwatcher.core import exit_code, scan
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'poetry'
 
@@ -24,7 +24,7 @@ class PoetryScan(unittest.TestCase):
                 ]
             }
 
-        with patch('depwatch.osv.request_batch', side_effect=batch):
+        with patch('depwatcher.osv.request_batch', side_effect=batch):
             report = scan(path, tree=True)
         return report, [
             (q['package']['ecosystem'], q['package']['name'], q['version']) for q in queries
@@ -57,7 +57,7 @@ class PoetryScan(unittest.TestCase):
         self.assertTrue(report['findings'])
 
     def test_unavailable_osv_or_unknown_format(self):
-        with patch('depwatch.osv.request_batch', side_effect=OSError('offline')) as request:
+        with patch('depwatcher.osv.request_batch', side_effect=OSError('offline')) as request:
             self.assertEqual(exit_code(scan(FIXTURES / 'unsupported')), 2)
             request.assert_not_called()
             self.assertEqual(exit_code(scan(FIXTURES / 'public')), 2)

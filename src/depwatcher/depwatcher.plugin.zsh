@@ -1,5 +1,5 @@
 # 🐚  Loading this completion plugin does not start a scan.
-_depwatch() {
+_depwatcher() {
   local -a commands
   commands=('news:Read daily security advisories' 'scan:🔎  Scan dependencies' 'ecosystems:📦  List supported ecosystems' 'schedule:⏱️  Manage recurring scans' 'menubar:🖥️  Open macOS menu bar controls' 'alerts:🚨  Review malware alerts')
   if (( CURRENT == 2 )); then
@@ -30,8 +30,8 @@ _depwatch() {
   fi
 }
 if (( $+functions[compdef] )); then
-  compdef _depwatch depwatch
+  compdef _depwatcher depwatcher
 fi
-if [[ -o interactive ]] && (( $+commands[depwatch] )); then
-  command depwatch alerts --quiet >&2
+if [[ -o interactive ]] && (( $+commands[depwatcher] )); then
+  command depwatcher alerts --quiet >&2
 fi

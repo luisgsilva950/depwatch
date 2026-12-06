@@ -74,7 +74,7 @@ class _SettingsPanel(NSObject, protocols=[objc.protocolNamed('NSWindowDelegate')
             A.NSBackingStoreBuffered,
             False,
         )
-        self.panel.setTitle_('Depwatch Settings')
+        self.panel.setTitle_('DepWatcher Settings')
         self.panel.setReleasedWhenClosed_(False)
         self.panel.setHidesOnDeactivate_(False)
         self.panel.setDelegate_(self)

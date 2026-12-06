@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from depwatch.core import exit_code, scan
+from depwatcher.core import exit_code, scan
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'pnpm'
 
@@ -22,7 +22,7 @@ class PnpmScan(unittest.TestCase):
                 ]
             }
 
-        with patch('depwatch.osv.request_batch', side_effect=batch):
+        with patch('depwatcher.osv.request_batch', side_effect=batch):
             report = scan(path, tree=True)
         return report, [(r['package'], r['version']) for r in queries]
 
@@ -55,7 +55,7 @@ class PnpmScan(unittest.TestCase):
         self.assertEqual(queries, [({'ecosystem': 'npm', 'name': 'helper'}, '2.0.0')])
 
     def test_unsupported_lock_and_failed_queries(self):
-        with patch('depwatch.osv.request_batch', side_effect=OSError('offline')) as request:
+        with patch('depwatcher.osv.request_batch', side_effect=OSError('offline')) as request:
             self.assertEqual(exit_code(scan(FIXTURES / 'unsupported')), 2)
             request.assert_not_called()
             self.assertEqual(exit_code(scan(FIXTURES / 'public')), 2)

@@ -12,7 +12,7 @@ from .reader_window import ReaderWindow
 
 class ScanOverview(ReaderWindow):
     def __init__(self, target, icon):
-        super().__init__('Depwatch · Scan overview', target, 'refreshOverview:')
+        super().__init__('DepWatcher · Scan overview', target, 'refreshOverview:')
         content = self.window.contentView()
         scroll = self.text.enclosingScrollView()
         scroll.setFrame_(NSMakeRect(16, 16, 648, 255))

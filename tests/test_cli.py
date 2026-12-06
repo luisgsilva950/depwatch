@@ -6,8 +6,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from depwatch.alerts import AlertStore
-from depwatch.cli import main
+from depwatcher.alerts import AlertStore
+from depwatcher.cli import main
 
 
 class CliTests(unittest.TestCase):
@@ -35,7 +35,7 @@ class CliTests(unittest.TestCase):
             path = root / 'package-lock.json'
             path.write_text(json.dumps(lock))
             with patch(
-                'depwatch.osv.request_batch',
+                'depwatcher.osv.request_batch',
                 return_value={'results': [{'vulns': [{'id': 'GHSA-example'}]}]},
             ):
                 code, text, _ = self.invoke(['scan', str(path), '--tree'])
@@ -99,8 +99,8 @@ class CliTests(unittest.TestCase):
             with (
                 redirect_stdout(out),
                 redirect_stderr(err),
-                patch('depwatch.cli.AlertStore', return_value=AlertStore(root / 'alerts')),
-                patch('depwatch.osv.request_batch', side_effect=send),
+                patch('depwatcher.cli.AlertStore', return_value=AlertStore(root / 'alerts')),
+                patch('depwatcher.osv.request_batch', side_effect=send),
             ):
                 code = main(['scan', str(root), '--format', 'json'])
         self.assertEqual(code, 2)

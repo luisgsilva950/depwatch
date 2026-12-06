@@ -5,8 +5,8 @@ from datetime import date, timedelta
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from depwatch import news
-from depwatch.cli import main
+from depwatcher import news
+from depwatcher.cli import main
 
 
 class DailyNews(unittest.TestCase):

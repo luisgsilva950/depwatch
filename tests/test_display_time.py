@@ -3,7 +3,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from depwatch.display_time import local_timestamp
+from depwatcher.display_time import local_timestamp
 
 
 class DisplayTime(unittest.TestCase):

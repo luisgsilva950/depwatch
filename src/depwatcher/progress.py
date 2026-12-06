@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TextIO
 
-_stream: ContextVar[TextIO | None] = ContextVar('depwatch_progress', default=None)
+_stream: ContextVar[TextIO | None] = ContextVar('depwatcher_progress', default=None)
 _DIVIDER = '\n--------\n\n'
 
 

@@ -4,7 +4,7 @@ Before creating a commit or proposing a squash title, follow [the Conventional C
 
 Apply this policy to new commits only. Never rewrite published history to retrofit commit messages.
 
-## Working on Depwatch
+## Working on DepWatcher
 
 Read the affected code, its callers, and the relevant tests before changing behavior. Prefer a direct implementation. Add a dependency or abstraction only when you can name the current problem it solves.
 

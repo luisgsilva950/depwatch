@@ -42,7 +42,7 @@ class Schedule:
         self.root = Path(state_dir or library / 'Application Support/depwatch/schedule')
         self.plist = Path(launch_agents_dir or library / 'LaunchAgents') / (label + '.plist')
         self.label = label
-        self.exe = str(executable or Path(sys.executable).with_name('depwatch'))
+        self.exe = str(executable or Path(sys.executable).with_name('depwatcher'))
         self.domain = f'gui/{os.getuid()}'
         self.service = f'{self.domain}/{label}'
         self.config_path = self.root / 'config.json'
@@ -101,7 +101,7 @@ class Schedule:
 
     def _install(self, config):
         if not os.access(self.exe, os.X_OK):
-            raise ValueError(f'Cannot execute depwatch: {self.exe}')
+            raise ValueError(f'Cannot execute depwatcher: {self.exe}')
         self.plist.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         _save(
             self.plist,

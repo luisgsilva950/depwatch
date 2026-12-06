@@ -10,7 +10,7 @@ from unittest.mock import patch
 from packaging.markers import default_environment
 from packaging.requirements import Requirement
 
-from depwatch.adapters import python
+from depwatcher.adapters import python
 
 
 def item(name, version='1', deps=(), extras=()):

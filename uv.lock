@@ -16,8 +16,8 @@ wheels = [
 ]
 
 [[package]]
-name = "depwatch"
-version = "0.4.0"
+name = "depwatcher"
+version = "0.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "cvss" },
