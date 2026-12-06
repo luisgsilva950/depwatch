@@ -11,10 +11,12 @@ import AppKit as A
 import objc
 from Foundation import NSURL, NSMakeRect, NSObject, NSRunLoopCommonModes, NSTimer
 
+from . import news
 from .alerts import AlertStore
 from .chart import MalwareHistoryChart, run_detail
 from .menu_settings import edit_settings, save_settings
 from .progress import safe_text
+from .reader_window import ReaderWindow
 from .scheduler import Schedule
 
 _ERRORS = (ValueError, OSError, RuntimeError, SubprocessError)
@@ -140,6 +142,9 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
             choice.setTarget_(self)
         self.range_row.setSubmenu_(self.range_menu)
         self.range_row.setEnabled_(True)
+        self.news_window = None
+        self.last_news_refresh = None
+        self.add_item('Security news…', 'showNews:')
         self.settings = self.add_item('Settings…', 'editSettings:')
         self.menu.addItem_(A.NSMenuItem.separatorItem())
         self.add_item('Quit Depwatch', 'quitMenu:')
@@ -314,6 +319,43 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
 
     def finishWork_(self, callback):
         callback()
+
+    def showNews_(self, sender):
+        if self.news_window is None:
+            self.news_window = ReaderWindow('Security news', self, 'refreshNews:')
+        self.news_window.open()
+        self.refreshNews_(sender)
+
+    def refreshNews_(self, sender):
+        reader = self.news_window
+        if not reader.refresh.isEnabled():
+            return
+        reader.refresh.setEnabled_(False)
+        reader.text.setString_('Loading today’s advisories…')
+        day = datetime.now().date()
+
+        def work():
+            summary, complete = news.digest(day)
+
+            def finish():
+                if complete:
+                    self.last_news_refresh = datetime.now().astimezone()
+                elif self.last_news_refresh:
+                    reader.text.setString_(
+                        summary
+                        + f'\n\nLast successful refresh: {self.last_news_refresh:%Y-%m-%d %H:%M %Z}'
+                    )
+                if complete or not self.last_news_refresh:
+                    reader.text.setString_(summary)
+                reader.refresh.setEnabled_(True)
+
+            with objc.autorelease_pool():
+                if not self.closing:
+                    self.performSelectorOnMainThread_withObject_waitUntilDone_(
+                        'finishWork:', finish, False
+                    )
+
+        Thread(target=work, name='depwatch-news', daemon=True).start()
 
     def scanNow_(self, sender):
         self.start('Scan in progress…', self.schedule.run)

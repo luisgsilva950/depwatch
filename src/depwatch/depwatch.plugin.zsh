@@ -1,7 +1,7 @@
 # 🐚  Loading this completion plugin does not start a scan.
 _depwatch() {
   local -a commands
-  commands=('scan:🔎  Scan dependencies' 'ecosystems:📦  List supported ecosystems' 'schedule:⏱️  Manage recurring scans' 'menubar:🖥️  Open macOS menu bar controls' 'alerts:🚨  Review malware alerts')
+  commands=('news:Read daily security advisories' 'scan:🔎  Scan dependencies' 'ecosystems:📦  List supported ecosystems' 'schedule:⏱️  Manage recurring scans' 'menubar:🖥️  Open macOS menu bar controls' 'alerts:🚨  Review malware alerts')
   if (( CURRENT == 2 )); then
     _describe '🛠️  Command' commands
     _arguments '--version[📦  Show the installed version]' '--zsh-plugin[🐚  Print the Zsh completion plugin]' '--help[❓  Show help]'
