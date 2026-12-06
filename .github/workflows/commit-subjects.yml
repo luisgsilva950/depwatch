@@ -13,4 +13,21 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - run: scripts/check-commits HEAD
+      - name: Validate proposed commit subjects
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$PR_BASE" ]; then
+            base=$PR_BASE
+          elif [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
+            base=$BEFORE
+          else
+            base="refs/remotes/origin/$DEFAULT_BRANCH"
+          fi
+          if [ "$base" = "0000000000000000000000000000000000000000" ]; then
+            scripts/check-commits HEAD
+          else
+            scripts/check-commits "$base..HEAD"
+          fi
