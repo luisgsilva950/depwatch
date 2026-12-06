@@ -7,11 +7,19 @@
 
 # Depwatch
 
-Depwatch scans Python requirements and lockfiles from Pipenv, Poetry, Bundler and npm for [known malware and vulnerabilities](https://osv.dev/). Use the CLI to trace a finding back to a dependency. On macOS, the shield-and-eye menu shows the latest scan and lets you schedule the next one.
+Depwatch scans Python, JavaScript and Ruby dependencies for [known malware and vulnerabilities](https://osv.dev/). Use the CLI to trace a finding back to a dependency. On macOS, the shield-and-eye menu shows the latest scan and lets you schedule the next one.
 
 [Run your first scan](#first-scan) · [Interpret a result](#exit-codes-and-ci) · [Open the macOS menu](#macos-menu-bar-and-scheduled-scans)
 
 Depwatch looks up advisories, not package contents. **“No known malware” is not a safety verdict.** Check whether the scan was complete before acting on the count.
+
+## Support and roadmap
+
+| Area | ✅ Supported on `master` | 🔜 Planned |
+|---|---|---|
+| [Scan inputs](#what-gets-checked) | Python (requirements files, Pipenv, Poetry, uv), JavaScript (npm, pnpm) and Ruby (Bundler) | Yarn Classic and modern Yarn ([#12](https://github.com/luisgsilva950/depwatch/issues/12)) |
+| Scanner CLI | Linux and macOS, tested in CI | Native Windows with PowerShell ([#17](https://github.com/luisgsilva950/depwatch/issues/17)) |
+| Installation | From a checkout with `uv tool install .` or `pipx install .` | PyPI distribution ([#6](https://github.com/luisgsilva950/depwatch/issues/6)) and Homebrew tap ([#7](https://github.com/luisgsilva950/depwatch/issues/7)) |
 
 ## First scan
 
@@ -91,7 +99,7 @@ Use `depwatch scan --tree path/to/Gemfile.lock` to inspect Bundler dependency pa
 
 Scan a Pipenv project with `depwatch scan path/to/Pipfile.lock` or pass its directory for discovery. Depwatch reads named indexes from `_meta.sources`. An entry without an index can be checked only when all declared sources identify public PyPI.
 
-**Network and privacy:** The npm, Pipenv, Poetry and Bundler adapters read local files. Python resolution may download wheels or metadata from PyPI. Depwatch sends public package ecosystems, names and versions to OSV, not local paths, manifests or the graph. Reports and progress logs **do** contain local paths and package names; review them before sharing.
+**Network and privacy:** The lockfile adapters read local files. Python resolution may download wheels or metadata from PyPI. Depwatch sends public package ecosystems, names and versions to OSV, not local paths, manifests or the graph. Reports and progress logs **do** contain local paths and package names; review them before sharing.
 
 ## macOS menu bar and scheduled scans
 
