@@ -192,7 +192,13 @@ Run `depwatcher --version` to print `depwatcher X.Y.Z` for the installed distrib
 
 The report's `schema_version` tracks the JSON format independently of the package version. Keep it for compatible additions and increment it when an existing reader must change. For saved settings, an upgrade that automatically migrates the target, interval and filters while preserving their meaning is compatible. Document migration steps for breaking changes in the release notes.
 
-The authoritative package version is `[project].version` in `pyproject.toml`. To prepare a release, run `uv version --bump minor --no-sync` (substitute `patch` or `major` as appropriate). This updates the project version and its entry in `uv.lock` together. Run `uv lock --check` and commit both files.
+### Releases after merge
+
+Every merge into the protected `master` branch triggers a GitHub Release, including documentation changes. Actions builds the wheel and source distribution once, installs both on Linux and macOS, and publishes those files with SHA256SUMS after both jobs pass. The release notes link to the source merge and include the upgrade command. [GitHub Releases](https://github.com/luisgsilva950/depwatcher/releases)
+
+The first release is `v0.5.0`. On the development branch, `[project].version` sets the release series (`X.Y.0`). Within that series, the patch number counts first-parent commits since the series began. Squash merges advance by one. Rebased multi-commit PRs may leave gaps. To start a new minor or major series, increase the series version and update `uv.lock` in the PR. Each tag points to the tested sources with the final version in both files. When stamping is necessary, the tagged commit is a child of the merge and changes only the two version files.
+
+To recover from an interrupted run, use **Re-run failed jobs** on the original CI run. Publication resumes the draft, uploads missing assets and compares previously uploaded files byte for byte. A conflicting tag or differing file fails publication. Fix a published release with a new merge and version.
 
 ## Development
 
@@ -205,7 +211,7 @@ uv build --wheel
 
 The [acceptance tests](tests/test_acceptance.py) exercise a mixed Python/npm [fixture](tests/fixtures/monorepo) with controlled pip and OSV responses. They can test malware findings and network failures without downloading or executing a malicious package.
 
-CI runs on branch pushes and on opened, updated, or reopened pull requests, including PRs from forks. Use a fork and open a PR if you do not have write access to this repository. The workflow uses a read-only token; it does not publish packages or grant push access.
+CI runs on branch pushes and on opened, updated, or reopened pull requests, including PRs from forks. Use a fork and open a PR if you do not have write access to this repository. Build and verification jobs use read-only permissions. The release job gets write access after verification on the protected branch.
 
 CI checks Ruff, runs fixture-based tests on Linux and macOS, and checks clean installs of both distribution formats. The desktop smoke check is separate: run `make gui-smoke` in a logged-in macOS desktop session. A successful hosted job with skipped AppKit tests is not evidence that the desktop check passed.
 

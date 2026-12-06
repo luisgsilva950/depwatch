@@ -9,7 +9,41 @@ permissions:
   contents: read
 
 jobs:
+  build:
+    if: github.event.deleted != true
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.0'
+          python-version: '3.14'
+          enable-cache: false
+      - id: version
+        run: |
+          version=$(python3 scripts/release-version)
+          uv version "$version" --no-sync
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build release candidates
+        run: |
+          export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
+          uv build --out-dir release/dist
+          cp pyproject.toml uv.lock release/
+          cd release/dist
+          sha256sum *.whl *.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: distributions
+          path: release/
+          if-no-files-found: error
+          overwrite: true
   verify:
+    needs: build
     if: github.event.deleted != true
     name: Verify (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -45,5 +79,37 @@ jobs:
           name: macos-overview
           path: ${{ runner.temp }}/overview/*.png
           if-no-files-found: error
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: distributions
+          path: release
       - name: Smoke-test installed wheel and sdist
-        run: scripts/check-distributions
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cp release/pyproject.toml release/uv.lock .
+          test "$(uv version --short)" = "$VERSION"
+          scripts/check-distributions release/dist
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build, verify]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: distributions
+          path: release
+      - name: Publish verified files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-release

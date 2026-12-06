@@ -3,15 +3,21 @@ set -eu
 root=$(pwd -P)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-uv build --out-dir "$work/dist"
+if [ "$#" -eq 0 ]; then
+    dist="$work/dist"
+    uv build --out-dir "$dist"
+else
+    dist=$(cd "$1" && pwd -P)
+fi
+version=$(uv version --short)
 uv export --locked --no-dev --no-emit-project --format requirements.txt > "$work/deps.txt"
 cd "$work"
-for artifact in dist/*.whl dist/*.tar.gz; do
+for artifact in "$dist"/*.whl "$dist"/*.tar.gz; do
     envdir="$work/env-$(basename "$artifact")"
     uv venv "$envdir"
     uv pip install --python "$envdir/bin/python" --require-hashes -r deps.txt
     uv pip install --python "$envdir/bin/python" --no-deps "$artifact"
-    "$envdir/bin/python" -I -c 'from importlib.metadata import version; print("depwatcher", version("depwatcher"))' > expected-version.txt
+    echo "depwatcher $version" > expected-version.txt
     "$envdir/bin/depwatcher" --version > actual-version.txt
     diff -u expected-version.txt actual-version.txt
     "$envdir/bin/depwatcher" ecosystems > ecosystems.txt

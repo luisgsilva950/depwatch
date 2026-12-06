@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Allocate versions from first-parent history, independent of CI run order."""
+import re
+import subprocess
+import tomllib
+from pathlib import Path
+
+
+def git(*args):
+    return subprocess.check_output(['git', *args], text=True).strip()
+
+
+series = tomllib.loads(Path('pyproject.toml').read_text())['project']['version']
+if not re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.0', series):
+    raise SystemExit('Set the release series in pyproject.toml to X.Y.0.')
+# Count from the introduction of this automation, or the start of a newer series.
+start = git('log', '--first-parent', '--diff-filter=A', '-1', '--format=%H', '--',
+            'scripts/release-version')
+if not start:
+    raise SystemExit('Release automation is missing from first-parent history.')
+change = git('log', '--first-parent', '-1', '--format=%H', '-G', '^version = ',
+             f'{start}..HEAD', '--', 'pyproject.toml')
+patch = git('rev-list', '--count', '--first-parent', f'{change or start}..HEAD')
+print(f'{series.rsplit(".", 1)[0]}.{patch}')
