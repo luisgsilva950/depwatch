@@ -1,6 +1,7 @@
 """Native macOS menu for the per-user depwatch schedule."""
 
 from functools import partial
+from importlib.resources import files
 from pathlib import Path
 from subprocess import SubprocessError
 from threading import Thread
@@ -16,6 +17,16 @@ from .progress import safe_text
 from .scheduler import Schedule
 
 _ERRORS = (ValueError, OSError, RuntimeError, SubprocessError)
+
+
+def _shield_icon(size):
+    data = files('depwatch').joinpath('depwatch.svg').read_bytes()
+    image = A.NSImage.alloc().initWithData_(data)
+    if image is None:
+        raise RuntimeError('Cannot load the Depwatch icon.')
+    image.setSize_((size, size))
+    image.setTemplate_(True)
+    return image
 
 
 def _message(title, text):
@@ -75,9 +86,12 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
 
         self.bar = A.NSStatusBar.systemStatusBar()
         self.item = self.bar.statusItemWithLength_(A.NSVariableStatusItemLength)
-        self.item.button().setTitle_('🔎  depwatch')
-        self.item.button().setToolTip_('🔎  Dependency scan schedule')
-        self.menu = A.NSMenu.alloc().initWithTitle_('🔎  depwatch')
+        button = self.item.button()
+        button.setImage_(_shield_icon(18))
+        button.setImagePosition_(A.NSImageLeft)
+        button.setAccessibilityLabel_('Depwatch')
+        button.setToolTip_('Depwatch · Dependency scan schedule')
+        self.menu = A.NSMenu.alloc().initWithTitle_('Depwatch')
         self.menu.setAutoenablesItems_(False)
         self.menu.setDelegate_(self)
 
@@ -201,12 +215,12 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
             return
         total = sum(n['malware'] for n in notices)
         count = f'{total}+' if any(not n['complete'] for n in notices) else str(total)
-        button.setTitle_(f'🚨  depwatch {count}' if notices else '🔎  depwatch')
-        button.setToolTip_(
-            f'{count} malware across {len(notices)} alerted targets'
-            if notices
-            else '🔎  Dependency scan schedule'
+        button.setTitle_(count if notices else '')
+        description = (
+            f'Depwatch: {count} malware detections pending review' if notices else 'Depwatch'
         )
+        button.setAccessibilityLabel_(description)
+        button.setToolTip_(description if notices else 'Depwatch · Dependency scan schedule')
         # A polling tick must never change the IDs behind an open menu action.
         if not display:
             return
@@ -318,6 +332,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         config = self.snapshot['config'] or {}
         A.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
         alert = A.NSAlert.alloc().init()
+        alert.setIcon_(_shield_icon(64))
         alert.setMessageText_('⚙️  Schedule settings')
         alert.setInformativeText_(
             'ℹ️  Leave a filter group unchecked to include all values. '

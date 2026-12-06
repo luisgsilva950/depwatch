@@ -63,7 +63,8 @@ class MenuIntegration(unittest.TestCase):
                 store.record(target, 2, False)
                 controller.notice_timer.fire()
                 button = controller.item.button()
-                self.assertIn('3+', button.title())
+                self.assertEqual(button.title(), '3+')
+                self.assertIn('3+', button.accessibilityLabel())
                 self.assertEqual(schedule.reads, reads)
                 self.assertIn('no known malware', controller.last_row.title())
 
@@ -147,7 +148,9 @@ class MenuIntegration(unittest.TestCase):
                 self.assertIn('4', button.title())
                 controller.menu.performActionForItemAtIndex_(index)
                 self.assertEqual(store.pending(), [])
-                self.assertEqual(button.title(), '🔎  depwatch')
+                self.assertEqual(button.title(), '')
+                self.assertTrue(button.image().isTemplate())
+                self.assertEqual(button.accessibilityLabel(), 'Depwatch')
                 self.assertIn('no known malware', controller.last_row.title())
                 # The global last scan survives a target switch; the chart must not.
                 schedule.path = root / 'unscanned'

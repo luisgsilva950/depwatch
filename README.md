@@ -86,7 +86,7 @@ A directory scan skips locations such as `.git`, virtual environments and `node_
 
 ## macOS menu bar and scheduled scans
 
-Run `depwatch menubar` in a logged-in macOS session and leave it running. The command opens **🔎 depwatch** in the menu bar rather than printing a dashboard in the terminal.
+Run `depwatch menubar` in a logged-in macOS session and leave it running. Look for the **shield with an eye** in the menu bar. It adapts to the menu bar appearance; a number appears beside it only when malware alerts are pending.
 
 ![Terminal recording: a dependency scan finishes, then depwatch menubar starts and its native status button appears](docs/images/terminal-menubar.gif)
 
@@ -104,7 +104,7 @@ depwatch schedule disable               # Stop recurring scans; keep settings
 
 ### Read the run history
 
-Open the Depwatch menu to see the selected target, the latest scan verdict and the trend across runs. In this **demo history**, the latest scan completed with two known malware occurrences. The `depwatch 2` badge shows the pending alert.
+Open the Depwatch menu to see the selected target, the latest scan verdict and the trend across runs. In this **demo history**, the latest scan completed with two known malware occurrences. The `2` beside the shield shows the pending count; `2+` would mean at least two.
 
 <img src="docs/images/menubar-history.png" width="478" alt="Open Depwatch menu for demo-project: latest scan found malware; eight runs are plotted, including clean, incomplete and failed runs.">
 
