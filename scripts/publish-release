@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Run in the checkout of the verified merge. release/ contains the tested build.
+set -euo pipefail
+version=$(scripts/release-version)
+tag="v$version"
+merge=$(git rev-parse HEAD)
+repo="${GITHUB_REPOSITORY:?}"
+dist="$PWD/release/dist"
+wheel="depwatcher-$version-py3-none-any.whl"
+sdist="depwatcher-$version.tar.gz"
+files=("$wheel" "$sdist" SHA256SUMS)
+(cd "$dist" && sha256sum --check SHA256SUMS && test -f "$wheel" && test -f "$sdist")
+
+# Tag the exact versioned sources used by the build, without pushing to master.
+cp release/pyproject.toml release/uv.lock .
+git add -- pyproject.toml uv.lock
+if ! git diff --cached --quiet; then
+    export GIT_AUTHOR_DATE GIT_COMMITTER_DATE
+    GIT_AUTHOR_DATE=$(git show -s --format=%cI HEAD)
+    GIT_COMMITTER_DATE=$GIT_AUTHOR_DATE
+    git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+        commit -m "chore(release): stamp $tag"
+fi
+target=$(git rev-parse HEAD)
+if git show-ref --verify --quiet "refs/tags/$tag"; then
+    test "$(git rev-parse "$tag^{commit}")" = "$target"
+else
+    git tag "$tag" "$target"
+fi
+git push origin "refs/tags/$tag"
+
+if ! gh release view "$tag" >/dev/null 2>&1; then
+    subject=$(git show -s --format=%s "$merge")
+    cat > "$RUNNER_TEMP/notes.md" <<EOF
+$subject
+
+Source merge: https://github.com/$repo/commit/$merge
+
+To install or upgrade with Python 3.10+, download the wheel below and run
+\`python -m pip install --upgrade ./$wheel\` in your environment.
+Verify downloads with SHA256SUMS and check the installation with \`depwatcher --version\`.
+EOF
+    gh release create "$tag" --verify-tag --draft --title "DepWatcher $tag" --notes-file "$RUNNER_TEMP/notes.md"
+fi
+assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+draft=$(gh release view "$tag" --json isDraft --jq .isDraft)
+for name in "${files[@]}"; do
+    if grep -Fxq "$name" <<< "$assets"; then
+        gh release download "$tag" --pattern "$name" --output "$RUNNER_TEMP/$name"
+        cmp "$dist/$name" "$RUNNER_TEMP/$name"
+    elif [[ "$draft" == true ]]; then
+        gh release upload "$tag" "$dist/$name"
+    else
+        echo "Missing asset in published release: $name" >&2
+        exit 1
+    fi
+done
+if [[ "$draft" == true ]]; then
+    release_id=$(gh api "repos/$repo/releases" --paginate --jq ".[] | select(.tag_name == \"$tag\") | .id")
+    gh api -X PATCH "repos/$repo/releases/$release_id" -F draft=false -f make_latest=legacy >/dev/null
+fi
