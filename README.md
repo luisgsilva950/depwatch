@@ -86,7 +86,11 @@ A directory scan skips locations such as `.git`, virtual environments and `node_
 
 ## macOS menu bar and scheduled scans
 
-Run `depwatch menubar` in a logged-in macOS session. Open **Schedule settings** to choose a directory or manifest, interval and filters. Saving the first configuration does not enable scanning. The menu and CLI share one schedule per user.
+Run `depwatch menubar` in a logged-in macOS session and leave it running. The command opens **🔎 depwatch** in the menu bar rather than printing a dashboard in the terminal.
+
+![Terminal recording: a dependency scan finishes, then depwatch menubar starts and its native status button appears](docs/images/terminal-menubar.gif)
+
+Click the status button and open **Schedule settings** to choose a directory or manifest, interval and filters. Saving the first configuration does not enable scanning. The menu and CLI share one schedule per user.
 
 <img src="docs/images/menubar-settings.png" width="492" alt="Native macOS Schedule settings dialog with a folder picker, interval in minutes, finding types and severity filters">
 
