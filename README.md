@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/depwatch-dark.svg">
+    <img src="src/depwatch/depwatch.svg" width="128" height="128" alt="Depwatch shield with an eye">
+  </picture>
+</p>
+
 # Depwatch
 
 Depwatch scans Python requirements, Pipenv, Bundler and npm lockfiles for [known malware and vulnerabilities](https://osv.dev/). Use the CLI to trace a finding back to a dependency. On macOS, the shield-and-eye menu shows the latest scan and lets you schedule the next one.
