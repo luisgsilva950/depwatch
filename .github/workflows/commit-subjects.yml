@@ -1,0 +1,16 @@
+name: Commit policy
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  subjects:
+    name: Conventional commit subjects
+    if: github.event.deleted != true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/check-commits HEAD

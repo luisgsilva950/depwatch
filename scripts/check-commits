@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+export LC_ALL=C
+
+check_subject() {
+    if ! printf '%s\n' "$1" | grep -Eq '^(feat|fix|docs|test|refactor|perf|build|ci|chore|style|revert)(\([a-z0-9][a-z0-9._/-]*\))?!?: [^[:space:]].*$'; then
+        printf 'Invalid commit subject: %s\nExpected type(scope): description, e.g. fix(osv): preserve scan status\n' "$1" >&2
+        return 1
+    fi
+}
+
+if [ "$#" -eq 2 ] && [ "$1" = --file ]; then
+    message=$(git stripspace --strip-comments < "$2")
+    check_subject "$(printf '%s\n' "$message" | sed -n '1p')"
+elif [ "$#" -eq 1 ]; then
+    # Capture first so a bad revision never looks like an empty, passing range.
+    # Existing commits retain their original subjects and IDs.
+    baseline=7eae1d52a15a6de89ef9fac1a8262cf6d2340142
+    subjects=$(git log --format='%h %s' "$1" "^$baseline" --)
+    [ -n "$subjects" ] || exit 0
+    while IFS= read -r entry; do
+        check_subject "${entry#* }" || { printf 'Commit: %s\n' "${entry%% *}" >&2; exit 1; }
+    done <<EOF
+$subjects
+EOF
+else
+    printf 'Usage: %s REV | --file COMMIT_MSG_FILE\n' "$0" >&2
+    exit 2
+fi
