@@ -8,6 +8,8 @@ version = "0.5.0"
 description = "Dependency auditing with package paths and explicit scan coverage"
 requires-python = ">=3.10"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "packaging>=24.2",
     "pip>=25.1,<27",
