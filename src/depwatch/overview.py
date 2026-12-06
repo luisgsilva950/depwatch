@@ -75,6 +75,9 @@ class ScanOverview(ReaderWindow):
             details.append('No scheduled runs recorded for this target.')
         self.text.setString_('\n'.join(details))
         storage = self.text.textStorage()
+        storage.addAttribute_value_range_(
+            A.NSFontAttributeName, A.NSFont.systemFontOfSize_(14), (0, storage.length())
+        )
         for heading in ('Schedule', 'Malware alerts', 'Run history · newest first'):
             span = storage.mutableString().rangeOfString_(heading)
             storage.addAttribute_value_range_(
