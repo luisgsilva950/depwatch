@@ -1,0 +1,39 @@
+name: CI
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event.deleted != true
+    name: Verify (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ['3.10', '3.14']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.0'
+          python-version: ${{ matrix.python }}
+          enable-cache: false
+      - run: uv sync --locked
+      - name: Lint and formatting
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
+        run: make lint
+      - name: Fixture tests (desktop GUI excluded)
+        run: uv run --locked python -m unittest discover -v -s tests
+      - name: Smoke-test installed wheel and sdist
+        if: matrix.python == '3.14'
+        run: scripts/check-distributions

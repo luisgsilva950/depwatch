@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+root=$(pwd -P)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+uv build --out-dir "$work/dist"
+uv export --locked --no-dev --no-emit-project --format requirements.txt > "$work/deps.txt"
+cd "$work"
+for artifact in dist/*.whl dist/*.tar.gz; do
+    envdir="$work/env-$(basename "$artifact")"
+    uv venv "$envdir"
+    uv pip install --python "$envdir/bin/python" --require-hashes -r deps.txt
+    uv pip install --python "$envdir/bin/python" --no-deps "$artifact"
+    "$envdir/bin/depwatch" ecosystems > ecosystems.txt
+    grep -q 'Python' ecosystems.txt && grep -q 'npm' ecosystems.txt || exit 1
+    "$envdir/bin/depwatch" --zsh-plugin > plugin.zsh
+    cmp plugin.zsh "$root/src/depwatch/depwatch.plugin.zsh"
+    "$envdir/bin/python" -c 'from importlib.resources import files; from pathlib import Path; import sys; assert files("depwatch").joinpath("depwatch.svg").read_bytes() == Path(sys.argv[1]).read_bytes()' "$root/src/depwatch/depwatch.svg"
+    "$envdir/bin/python" -I -m unittest discover -v -s "$root/tests" -p test_acceptance.py
+done

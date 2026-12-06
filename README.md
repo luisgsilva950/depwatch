@@ -145,3 +145,7 @@ uv build --wheel
 ```
 
 The [acceptance tests](tests/test_acceptance.py) exercise a mixed Python/npm [fixture](tests/fixtures/monorepo) with controlled pip and OSV responses. They can test malware findings and network failures without downloading or executing a malicious package.
+
+CI runs on branch pushes and on opened, updated, or reopened pull requests, including PRs from forks. Use a fork and open a PR if you do not have write access to this repository. The workflow uses a read-only token; it does not publish packages or grant push access.
+
+CI checks Ruff, runs fixture-based tests on Linux and macOS, and checks clean installs of both distribution formats. The desktop smoke check is separate: run `make gui-smoke` in a logged-in macOS desktop session. A successful hosted job with skipped AppKit tests is not evidence that the desktop check passed.
