@@ -19,8 +19,8 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/luisgsilva950/depwatch"
-Issues = "https://github.com/luisgsilva950/depwatch/issues"
+Repository = "https://github.com/luisgsilva950/depwatcher"
+Issues = "https://github.com/luisgsilva950/depwatcher/issues"
 
 [project.scripts]
 depwatcher = "depwatcher.cli:main"

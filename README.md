@@ -17,17 +17,17 @@ DepWatcher looks up advisories, not package contents. **“No known malware” i
 
 | Area | ✅ Supported on `master` | 🔜 Planned |
 |---|---|---|
-| [Scan inputs](#what-gets-checked) | Python (requirements files, Pipenv, Poetry, uv), JavaScript (npm, pnpm) and Ruby (Bundler) | Yarn Classic and modern Yarn ([#12](https://github.com/luisgsilva950/depwatch/issues/12)) |
-| Scanner CLI | Linux and macOS, tested in CI | Native Windows with PowerShell ([#17](https://github.com/luisgsilva950/depwatch/issues/17)) |
-| Installation | From a checkout with `uv tool install .` or `pipx install .` | PyPI distribution ([#6](https://github.com/luisgsilva950/depwatch/issues/6)) and Homebrew tap ([#7](https://github.com/luisgsilva950/depwatch/issues/7)) |
+| [Scan inputs](#what-gets-checked) | Python (requirements files, Pipenv, Poetry, uv), JavaScript (npm, pnpm) and Ruby (Bundler) | Yarn Classic and modern Yarn ([#12](https://github.com/luisgsilva950/depwatcher/issues/12)) |
+| Scanner CLI | Linux and macOS, tested in CI | Native Windows with PowerShell ([#17](https://github.com/luisgsilva950/depwatcher/issues/17)) |
+| Installation | From a checkout with `uv tool install .` or `pipx install .` | PyPI distribution ([#6](https://github.com/luisgsilva950/depwatcher/issues/6)) and Homebrew tap ([#7](https://github.com/luisgsilva950/depwatcher/issues/7)) |
 
 ## First scan
 
 From a checkout, run the included [npm lockfile](tests/fixtures/monorepo/frontend/package-lock.json) with Python 3.10+ and [uv](https://docs.astral.sh/uv/). No global install or `npm install` is needed:
 
 ```sh
-git clone https://github.com/luisgsilva950/depwatch.git
-cd depwatch
+git clone https://github.com/luisgsilva950/depwatcher.git
+cd depwatcher
 uv run --locked depwatcher scan --tree tests/fixtures/monorepo/frontend/package-lock.json
 ```
 
@@ -35,7 +35,7 @@ uv run --locked depwatcher scan --tree tests/fixtures/monorepo/frontend/package-
 
 The screenshot uses the same lockfile, with progress redirected to `scan.log`. There are **four occurrences but only three lookups**: both parents use `demo-leaf@2.0.0`. OSV returned no advisories in this run; future results can change.
 
-For a `depwatcher` command on your `PATH`, run `uv tool install .` (or `pipx install .`) from the checkout. If needed, run `uv tool update-shell` and open a new terminal. PyPI publication is tracked in [#6](https://github.com/luisgsilva950/depwatch/issues/6).
+For a `depwatcher` command on your `PATH`, run `uv tool install .` (or `pipx install .`) from the checkout. If needed, run `uv tool update-shell` and open a new terminal. PyPI publication is tracked in [#6](https://github.com/luisgsilva950/depwatcher/issues/6).
 
 ### Upgrading from Depwatch 0.4.x
 
