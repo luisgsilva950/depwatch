@@ -1,5 +1,6 @@
 """Native macOS menu for the per-user depwatch schedule."""
 
+from datetime import datetime, timezone
 from functools import partial
 from importlib.resources import files
 from pathlib import Path
@@ -12,7 +13,7 @@ from Foundation import NSURL, NSMakeRect, NSObject, NSRunLoopCommonModes, NSTime
 
 from .alerts import AlertStore
 from .chart import MalwareHistoryChart, run_detail
-from .osv import LEVELS
+from .menu_settings import edit_settings, save_settings
 from .progress import safe_text
 from .scheduler import Schedule
 
@@ -34,40 +35,52 @@ def _message(title, text):
     alert = A.NSAlert.alloc().init()
     alert.setMessageText_(title)
     alert.setInformativeText_(safe_text(text))
-    alert.addButtonWithTitle_('👍  OK')
+    alert.addButtonWithTitle_('OK')
     alert.runModal()
 
 
-def _label(view, text, x, y):
-    label = A.NSTextField.labelWithString_(text)
-    label.setFrame_(NSMakeRect(x, y, 450 - x, 21))
-    view.addSubview_(label)
+def _review_alerts(notices):
+    A.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+    alert = A.NSAlert.alloc().init()
+    alert.setIcon_(_shield_icon(64))
+    alert.setMessageText_('Pending malware alerts')
+    alert.setInformativeText_('Mark these alerts as reviewed to clear them from the menu bar.')
+    alert.addButtonWithTitle_('Close')
+    alert.addButtonWithTitle_('Mark reviewed').setKeyEquivalent_('')
+    scroll = A.NSScrollView.alloc().initWithFrame_(NSMakeRect(0, 0, 390, 140))
+    scroll.setHasVerticalScroller_(True)
+    scroll.setBorderType_(A.NSBezelBorder)
+    text = A.NSTextView.alloc().initWithFrame_(scroll.contentView().bounds())
+    text.setEditable_(False)
+    text.setAutoresizingMask_(A.NSViewWidthSizable)
+    text.textContainer().setWidthTracksTextView_(True)
+    text.setAccessibilityLabel_('Targets with pending malware alerts')
+    text.setString_(
+        '\n\n'.join(
+            f'{safe_text(n["path"])}\n'
+            f'{"" if n["complete"] else "At least "}{n["malware"]} malware '
+            f'· {safe_text(n["finished_at"])}'
+            for n in notices
+        )
+    )
+    scroll.setDocumentView_(text)
+    alert.setAccessoryView_(scroll)
+    return alert.runModal() == A.NSAlertSecondButtonReturn
 
 
-def _field(view, value, x, y, width):
-    field = A.NSTextField.alloc().initWithFrame_(NSMakeRect(x, y, width, 24))
-    field.setStringValue_(str(value))
-    view.addSubview_(field)
-    return field
-
-
-def _check(view, title, checked, x, y, width):
-    button = A.NSButton.checkboxWithTitle_target_action_(title, None, None)
-    button.setState_(int(checked))
-    button.setFrame_(NSMakeRect(x, y, width, 24))
-    view.addSubview_(button)
-    return button
-
-
-def _latest(last):
-    if last is None:
-        return '🕓  No scan recorded'
+def _latest(last, history):
+    if not last:
+        return 'No scans yet'
+    run = history[-1] if history and history[-1]['finished_at'] == last['finished_at'] else None
+    prefix = 'Last scan' if run else 'Latest across targets'
+    when = datetime.fromisoformat(last['finished_at']).astimezone(timezone.utc)
+    count = run['malware'] if run else None
     verdict = {
-        0: '✅  Complete · no known malware found',
-        1: '🚨  Complete · known malware found',
-        2: '⚠️  Incomplete · see report for findings and coverage',
-    }.get(last['code'], '❌  Scan failed · no verdict')
-    return f'{verdict} · {safe_text(last["finished_at"])}'
+        0: 'no known malware',
+        1: f'{count} malware detected' if count is not None else 'known malware found',
+        2: 'incomplete' if not count else f'incomplete · at least {count} malware',
+    }.get(last['code'], 'failed · no result')
+    return f'{prefix}: {when:%d %b, %H:%M UTC} · {verdict}'
 
 
 class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
@@ -95,13 +108,30 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         self.menu.setAutoenablesItems_(False)
         self.menu.setDelegate_(self)
 
-        self.state_row = self.add_item('🕓  Reading schedule…')
-        self.target_row = self.add_item('📁  No target selected')
-        self.last_row = self.add_item('🕓  No scan recorded')
+        self.header = A.NSView.alloc().initWithFrame_(NSMakeRect(0, 0, 360, 48))
+        self.target_label = A.NSTextField.labelWithString_('Depwatch')
+        self.target_label.setFont_(A.NSFont.boldSystemFontOfSize_(14))
+        self.target_label.setLineBreakMode_(A.NSLineBreakByTruncatingTail)
+        self.verdict_label = A.NSTextField.wrappingLabelWithString_('Reading schedule…')
+        self.header.addSubview_(self.target_label)
+        self.header.addSubview_(self.verdict_label)
+        self.add_item('Scan summary').setView_(self.header)
+        self.notice_row = self.add_item('Review pending alerts…', 'reviewNotices:')
         self.chart = MalwareHistoryChart.alloc().initWithFrame_(NSMakeRect(0, 0, 340, 106))
-        self.add_item('Malware per run').setView_(self.chart)
-        self.range_row = self.add_item('📊  Show last 10 runs')
-        self.range_menu = A.NSMenu.alloc().initWithTitle_('History range')
+        self.chart_row = self.add_item('Malware per run')
+        self.chart_row.setView_(self.chart)
+        self.menu.addItem_(A.NSMenuItem.separatorItem())
+        self.run_now = self.add_item('Run scan now', 'scanNow:')
+        self.history_row = self.add_item('History')
+        self.history_menu = A.NSMenu.alloc().initWithTitle_('History')
+        self.history_menu.setAutoenablesItems_(False)
+        self.history_row.setSubmenu_(self.history_menu)
+        self.report = self.add_item('Open latest report', 'openReport:', self.history_menu)
+        self.details = self.add_item('Run details · oldest first', menu=self.history_menu)
+        self.details_menu = A.NSMenu.alloc().initWithTitle_('Run details')
+        self.details.setSubmenu_(self.details_menu)
+        self.range_row = self.add_item('Chart range', menu=self.history_menu)
+        self.range_menu = A.NSMenu.alloc().initWithTitle_('Chart range')
         for limit in (10, 25, 50):
             choice = self.range_menu.addItemWithTitle_action_keyEquivalent_(
                 f'Last {limit} runs', 'chooseRange:', ''
@@ -110,18 +140,9 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
             choice.setTarget_(self)
         self.range_row.setSubmenu_(self.range_menu)
         self.range_row.setEnabled_(True)
-        self.details = self.add_item('📋  Run details · oldest first')
-        self.details_menu = A.NSMenu.alloc().initWithTitle_('Run details')
-        self.details.setSubmenu_(self.details_menu)
-        self.notice_row = self.add_item('No pending malware alerts', 'acknowledgeNotices:')
+        self.settings = self.add_item('Settings…', 'editSettings:')
         self.menu.addItem_(A.NSMenuItem.separatorItem())
-        self.settings = self.add_item('⚙️  Schedule settings…', 'editSettings:')
-        self.enable = self.add_item('▶️  Enable schedule', 'enableSchedule:')
-        self.disable = self.add_item('⏸️  Disable schedule', 'disableSchedule:')
-        self.run_now = self.add_item('🔎  Run now', 'scanNow:')
-        self.report = self.add_item('📄  Open latest report', 'openReport:')
-        self.menu.addItem_(A.NSMenuItem.separatorItem())
-        self.add_item('🚪  Quit depwatch menu', 'quitMenu:')
+        self.add_item('Quit Depwatch', 'quitMenu:')
         self.item.setMenu_(self.menu)
         self.refresh_notices(display=True)
         # Poll local notices only. Schedule.status() may call launchctl.
@@ -134,8 +155,9 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         self.start()
 
     @objc.python_method
-    def add_item(self, title, action=None):
-        item = self.menu.addItemWithTitle_action_keyEquivalent_(title, action, '')
+    def add_item(self, title, action=None, menu=None):
+        parent = self.menu if menu is None else menu
+        item = parent.addItemWithTitle_action_keyEquivalent_(title, action, '')
         if action:
             item.setTarget_(self)
         else:
@@ -146,38 +168,38 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
     def render(self):
         state = self.snapshot or {}
         config = state.get('config')
-        enabled = state.get('enabled', False)
-        loaded = state.get('loaded', False)
-        status = '✅  Schedule enabled' if enabled else '⏸️  Schedule disabled'
-        if enabled != loaded:
-            status += ' · agent loaded' if loaded else ' · agent not loaded'
-        self.state_row.setTitle_(self.working or self.error or status)
-        self.state_row.setToolTip_(self.error)
-        self.target_row.setTitle_(
-            f'📁  {safe_text(Path(config["path"]).name or config["path"])}'
-            f' · every {config["interval"] // 60} min'
-            if config
-            else '📁  No target selected'
-        )
-        self.target_row.setToolTip_(safe_text(config['path']) if config else None)
+        path = Path(config['path']) if config else None
+        target = safe_text(path.name or str(path)) if path else 'Depwatch'
+        self.target_label.setStringValue_(target)
+        self.target_label.setToolTip_(safe_text(path) if path else None)
         last = state.get('last')
         history = state.get('history', [])
-        title = _latest(last)
-        if last and (not history or last['finished_at'] != history[-1]['finished_at']):
-            title = f'Latest across targets: {title}'
-        self.last_row.setTitle_(title)
+        busy = self.working if not state or self.working != 'Reading schedule…' else None
+        verdict = self.error or busy or _latest(last, history)
+        self.verdict_label.setStringValue_(verdict)
+        self.verdict_label.setToolTip_(verdict)
+        width = 332
+        bounds = NSMakeRect(0, 0, width, 1000)
+        height = min(60, max(19, self.verdict_label.cell().cellSizeForBounds_(bounds).height))
+        self.verdict_label.setFrame_(NSMakeRect(14, 4, width, height))
+        self.target_label.setFrame_(NSMakeRect(14, height + 6, width, 19))
+        self.header.setFrameSize_((width + 28, height + 29))
         ready = self.working is None and self.snapshot is not None
         self.settings.setEnabled_(ready)
-        self.enable.setEnabled_(bool(ready and config and not (enabled and loaded)))
-        self.disable.setEnabled_(bool(ready and (enabled or loaded)))
-        self.run_now.setEnabled_(bool(ready and config))
-        self.report.setEnabled_(bool(state.get('report_exists')))
+        self.settings.setHidden_(ready and not config)
+        self.run_now.setTitle_('Run scan now' if config else 'Choose a project…')
+        self.run_now.setAction_('scanNow:' if config else 'editSettings:')
+        self.run_now.setEnabled_(ready)
+        has_report = bool(state.get('report_exists'))
+        self.report.setEnabled_(has_report)
+        self.history_row.setEnabled_(bool(history) or has_report)
         self.render_history()
 
     @objc.python_method
     def render_history(self):
         runs = (self.snapshot or {}).get('history', [])[-self.history_limit :]
-        self.range_row.setTitle_(f'📊  Show last {self.history_limit} runs')
+        self.chart_row.setHidden_(not runs)
+        self.range_row.setTitle_(f'Chart range · last {self.history_limit} runs')
         for item in self.range_menu.itemArray():
             item.setState_(int(item.tag() == self.history_limit))
         if runs == self.visible_runs:
@@ -197,7 +219,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         self.render_history()
 
     def showRun_(self, sender):
-        _message('📋  Scheduled scan result', sender.title())
+        _message('Scheduled scan result', sender.title())
 
     @objc.python_method
     def refresh_notices(self, display=False):
@@ -210,7 +232,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
                 self.displayed_notices = []
                 self.notice_row.setHidden_(False)
                 self.notice_row.setEnabled_(False)
-                self.notice_row.setTitle_('⚠️  Cannot read malware alerts')
+                self.notice_row.setTitle_('Cannot read malware alerts')
                 self.notice_row.setToolTip_(safe_text(exc))
             return
         total = sum(n['malware'] for n in notices)
@@ -228,28 +250,19 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         self.notice_row.setHidden_(not notices)
         self.notice_row.setEnabled_(bool(notices))
         if notices:
-            path = notices[0]['path']
-            target = safe_text(Path(path).name or path)
-            if len(target) > 36:
-                target = target[:35] + '…'
-            others = f' + {len(notices) - 1} more' if len(notices) > 1 else ''
-            self.notice_row.setTitle_(f'🚨  {count} malware · {target}{others} · Acknowledge')
-            self.notice_row.setToolTip_(
-                '\n'.join(
-                    f'{safe_text(n["path"])} · {n["malware"]} malware'
-                    + ('' if n['complete'] else ' (lower bound)')
-                    for n in notices
-                )
-            )
+            self.notice_row.setTitle_(f'Review pending alerts… ({count})')
+            self.notice_row.setToolTip_('\n'.join(safe_text(n['path']) for n in notices))
 
     def pollNotices_(self, timer):
         self.refresh_notices()
 
-    def acknowledgeNotices_(self, sender):
-        try:
-            self.alerts.acknowledge(self.displayed_notices)
-        except _ERRORS as exc:
-            _message('❌  Cannot acknowledge alerts', str(exc))
+    def reviewNotices_(self, sender):
+        notices = self.displayed_notices
+        if notices and _review_alerts(notices):
+            try:
+                self.alerts.acknowledge(notices)
+            except _ERRORS as exc:
+                _message('Cannot mark alerts as reviewed', str(exc))
         self.refresh_notices(display=True)
 
     def menuWillOpen_(self, menu):
@@ -257,7 +270,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         self.start()
 
     @objc.python_method
-    def start(self, title='🕓  Reading schedule…', operation=None):
+    def start(self, title='Reading schedule…', operation=None):
         if self.working or self.closing:
             return
         self.working = title
@@ -276,7 +289,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
                 state['report_exists'] = Path(state['report_path']).is_file()
                 read_error = None
             except _ERRORS as exc:
-                read_error = f'❌  Cannot read schedule: {safe_text(exc)}'
+                read_error = f'Cannot read schedule: {safe_text(exc)}'
 
             def finish():
                 if not self.closing:
@@ -285,7 +298,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
                     self.error = read_error
                     self.render()
                     if problem:
-                        _message('❌  Schedule operation failed', problem)
+                        _message('Schedule operation failed', problem)
 
             with objc.autorelease_pool():
                 if not self.closing:
@@ -302,99 +315,20 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
     def finishWork_(self, callback):
         callback()
 
-    def enableSchedule_(self, sender):
-        self.start('🕓  Enabling schedule…', self.schedule.enable)
-
-    def disableSchedule_(self, sender):
-        self.start('🕓  Disabling schedule…', self.schedule.disable)
-
     def scanNow_(self, sender):
-        self.start('🔎  Scan in progress…', self.schedule.run)
+        self.start('Scan in progress…', self.schedule.run)
 
     def openReport_(self, sender):
         path = self.snapshot['report_path']
         if not Path(path).is_file() or not A.NSWorkspace.sharedWorkspace().openURL_(
             NSURL.fileURLWithPath_(path)
         ):
-            _message('❌  Cannot open the latest report', path)
-
-    def browseTarget_(self, sender):
-        panel = A.NSOpenPanel.openPanel()
-        panel.setTitle_('📁  Choose a project folder or manifest')
-        panel.setPrompt_('📁  Choose')
-        panel.setCanChooseFiles_(True)
-        panel.setCanChooseDirectories_(True)
-        panel.setAllowsMultipleSelection_(False)
-        if panel.runModal() == A.NSModalResponseOK:
-            self.path_field.setStringValue_(panel.URL().path())
+            _message('Cannot open the latest report', path)
 
     def editSettings_(self, sender):
-        config = self.snapshot['config'] or {}
-        A.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
-        alert = A.NSAlert.alloc().init()
-        alert.setIcon_(_shield_icon(64))
-        alert.setMessageText_('⚙️  Schedule settings')
-        alert.setInformativeText_(
-            'ℹ️  Leave a filter group unchecked to include all values. '
-            'Saving does not enable a disabled schedule.'
-        )
-        alert.addButtonWithTitle_('💾  Save')
-        alert.addButtonWithTitle_('✖️  Cancel')
-        view = A.NSView.alloc().initWithFrame_(NSMakeRect(0, 0, 460, 275))
-        alert.setAccessoryView_(view)
-
-        _label(view, '📁  Folder or manifest', 0, 249)
-        path = _field(view, config.get('path', ''), 0, 219, 329)
-        path.setPlaceholderString_('📁  Absolute path')
-        self.path_field = path
-        browse = A.NSButton.buttonWithTitle_target_action_('📁  Choose…', self, 'browseTarget:')
-        browse.setFrame_(NSMakeRect(333, 216, 126, 31))
-        view.addSubview_(browse)
-
-        _label(view, '⏱️  Interval in minutes', 0, 181)
-        minutes = _field(view, config.get('interval', 21600) // 60, 222, 181, 112)
-        _label(view, '🔎  Finding types', 0, 147)
-        types = {
-            name: _check(
-                view, f'🔎  {name.title()}', name in config.get('types', ()), i * 208, 121, 207
-            )
-            for i, name in enumerate(('malware', 'vulnerability'))
-        }
-        _label(view, '🎚️  Severity levels', 0, 89)
-        levels = {
-            name: _check(
-                view,
-                f'🎚️  {name.title()}',
-                name in config.get('severities', ()),
-                i % 3 * 152,
-                64 - i // 3 * 26,
-                151,
-            )
-            for i, name in enumerate(LEVELS)
-        }
-        tree = _check(view, '🌳  Include dependency trees', config.get('tree', False), 0, 2, 450)
-        try:
-            while alert.runModal() == A.NSAlertFirstButtonReturn:
-                target = Path(path.stringValue())
-                if not target.is_absolute():
-                    _message('📁  Choose a folder or manifest', 'Enter an absolute path.')
-                    continue
-                try:
-                    interval = int(minutes.stringValue()) * 60
-                except ValueError:
-                    _message('⏱️  Invalid interval', 'Enter a whole number of minutes.')
-                    continue
-                updated = {
-                    'path': str(target),
-                    'interval': interval,
-                    'types': [k for k, box in types.items() if box.state()],
-                    'severities': [k for k, box in levels.items() if box.state()],
-                    'tree': bool(tree.state()),
-                }
-                self.start('💾  Saving settings…', partial(self.schedule.configure, updated))
-                break
-        finally:
-            self.path_field = None
+        result = edit_settings(self.snapshot, _shield_icon(64))
+        if result is not None:
+            self.start('Saving settings…', partial(save_settings, self.schedule, *result))
 
     def quitMenu_(self, sender):
         self.closing = True

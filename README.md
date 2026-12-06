@@ -90,9 +90,9 @@ Run `depwatch menubar` in a logged-in macOS session and leave it running. Look f
 
 ![Terminal recording: a dependency scan finishes, then depwatch menubar starts and its native status button appears](docs/images/terminal-menubar.gif)
 
-Click the status button and open **Schedule settings** to choose a directory or manifest, interval and filters. Saving the first configuration does not enable scanning. The menu and CLI share one schedule per user.
+On first use, click the shield and choose **Choose a project…**. Select a folder or manifest and save. **Run scan now** starts a single scan; recurring scans are off until you enable them in **Settings…**. Settings also controls the interval. Expand **Advanced** for finding types, severities and dependency trees. The menu and CLI share one schedule per user.
 
-<img src="docs/images/menubar-settings.png" width="492" alt="Native macOS Schedule settings dialog with a folder picker, interval in minutes, finding types and severity filters">
+<img src="docs/images/menubar-settings.png" width="448" alt="Depwatch Settings with a project picker, scan interval, recurring scans control and collapsed Advanced options">
 
 ```sh
 depwatch schedule set --every 6h -- scan "$HOME/projects/my-app" --type malware
@@ -106,19 +106,21 @@ depwatch schedule disable               # Stop recurring scans; keep settings
 
 Open the Depwatch menu to see the selected target, the latest scan verdict and the trend across runs. In this **demo history**, the latest scan completed with two known malware occurrences. The `2` beside the shield shows the pending count; `2+` would mean at least two.
 
-<img src="docs/images/menubar-history.png" width="478" alt="Open Depwatch menu for demo-project: latest scan found malware; eight runs are plotted, including clean, incomplete and failed runs.">
+<img src="docs/images/menubar-history.png" width="370" alt="Open Depwatch menu for demo-project: latest scan found malware; eight runs are plotted, including clean, incomplete and failed runs.">
 
-Open **Run details · oldest first** for timestamps and counts. In the same example, the 11:00 UTC scan found *at least two* occurrences; the 12:00 scan failed without a result. Neither means zero.
+Open **History** for the latest report, chart range and individual runs. Choose **Run details · oldest first** for timestamps and counts. In this example, the 11:00 UTC scan found *at least two* occurrences; the 12:00 scan failed without a result. Neither means zero.
+
+<img src="docs/images/menubar-history-options.png" width="212" alt="History submenu with Open latest report, Run details and Chart range">
 
 <img src="docs/images/menubar-run-details.png" width="408" alt="Run details for eight demo scans: 11:00 UTC is incomplete with at least two malware occurrences, 12:00 failed, and 15:00 completed with two.">
 
-The menu chart shows the last 10, 25 or 50 scheduled runs for the selected target, including **Run now**. Bars count malware occurrences *before* filtering. An incomplete run shows only what was found; a failed run without a report is not a zero. One-off `depwatch scan` commands can raise alerts but do not enter the chart.
+The menu chart shows the last 10, 25 or 50 scheduled runs for the selected target, including **Run scan now**. Bars count malware occurrences *before* filtering. An incomplete run shows only what was found; a failed run without a report is not a zero. One-off `depwatch scan` commands can raise alerts but do not enter the chart.
 
 Scheduling uses a per-user LaunchAgent, not cron. Intervals range from `1m` to `365d`. Closing the menu does not stop the schedule. It does not wake a sleeping Mac, overlap scans or queue missed intervals. `latest.json` (last valid report) and `latest.log` (latest attempt) live in `~/Library/Application Support/depwatch/schedule/`. Disable the schedule before uninstalling.
 
 ### Malware alerts
 
-Any scan that finds known malware records a local alert, including incomplete scans. The running menu bar indicates pending alerts. Opening the menu or running a clean scan does not clear them:
+Any scan that finds known malware records a local alert, including incomplete scans. Click **Review pending alerts…** to see the affected targets. **Close** keeps the alerts; **Mark reviewed** acknowledges only the alerts you saw. Neither a clean scan nor opening the menu clears them. From the terminal:
 
 ```sh
 depwatch alerts          # Review pending detections by target

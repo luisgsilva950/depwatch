@@ -66,7 +66,7 @@ class MenuIntegration(unittest.TestCase):
                 self.assertEqual(button.title(), '3+')
                 self.assertIn('3+', button.accessibilityLabel())
                 self.assertEqual(schedule.reads, reads)
-                self.assertIn('no known malware', controller.last_row.title())
+                self.assertIn('no known malware', controller.verdict_label.stringValue())
 
                 # Show the actual NSMenu, inspect the chart while AppKit is tracking,
                 # and dispatch native range menu actions rather than calling handlers.
@@ -93,8 +93,10 @@ class MenuIntegration(unittest.TestCase):
                             self.assertIn('Incomplete · at least 0 malware', titles[2])
                             self.assertIn('Incomplete · at least 2 malware', titles[3])
                             self.assertIn('Complete · 0 malware', titles[4])
-                            self.assertIn('sample', controller.notice_row.title())
-                            self.assertIn('+ 1 more', controller.notice_row.title())
+                            self.assertEqual(
+                                controller.notice_row.title(), 'Review pending alerts… (3+)'
+                            )
+                            self.assertIs(controller.details.menu(), controller.history_menu)
                             self.assertIn(str(root / 'other'), controller.notice_row.toolTip())
                             self.assertTrue(store.pending())
                             ranges = controller.range_menu
@@ -137,28 +139,58 @@ class MenuIntegration(unittest.TestCase):
                 for current, following in [(10, 25), (25, 50), (50, 10)]:
                     inspect_range(current, following)
                 self.assertEqual(controller.history_limit, 10)
+                index = controller.menu.indexOfItem_(controller.notice_row)
+
+                def review(choice):
+                    clicked = []
+
+                    def dismiss(timer):
+                        views = [app.modalWindow().contentView()]
+                        while views:
+                            view = views.pop()
+                            if isinstance(view, ui.A.NSButton) and view.title() == choice:
+                                clicked.append(True)
+                                view.performClick_(None)
+                                return
+                            views.extend(view.subviews())
+                        app.abortModal()
+
+                    timer = cocoa.NSTimer.timerWithTimeInterval_repeats_block_(0.2, False, dismiss)
+                    loop.addTimer_forMode_(timer, ui.A.NSModalPanelRunLoopMode)
+                    controller.menu.performActionForItemAtIndex_(index)
+                    self.assertTrue(clicked)
+
+                review('Close')
+                self.assertEqual(len(store.pending()), 2)
                 # A newer notice for the same target arrived before the click.
                 prior = controller.displayed_notices[0]['id']
                 store.record(target, 4, True)
                 controller.notice_timer.fire()
                 self.assertEqual(controller.displayed_notices[0]['id'], prior)
-                index = controller.menu.indexOfItem_(controller.notice_row)
-                controller.menu.performActionForItemAtIndex_(index)
+                review('Mark reviewed')
                 self.assertEqual(store.pending()[0]['malware'], 4)
                 self.assertIn('4', button.title())
-                controller.menu.performActionForItemAtIndex_(index)
+                review('Mark reviewed')
                 self.assertEqual(store.pending(), [])
                 self.assertEqual(button.title(), '')
                 self.assertTrue(button.image().isTemplate())
                 self.assertEqual(button.accessibilityLabel(), 'Depwatch')
-                self.assertIn('no known malware', controller.last_row.title())
+                self.assertIn('no known malware', controller.verdict_label.stringValue())
                 # The global last scan survives a target switch; the chart must not.
                 schedule.path = root / 'unscanned'
                 controller.start()
                 wait_for_status()
-                self.assertIn('Latest across targets', controller.last_row.title())
+                self.assertIn('Latest across targets', controller.verdict_label.stringValue())
                 self.assertFalse(controller.details.isEnabled())
                 self.assertEqual(controller.details_menu.numberOfItems(), 0)
                 self.assertIn('0 recorded', controller.chart.accessibilityLabel())
+                # First use offers configuration, not a disabled scan or an empty chart.
+                controller.snapshot = {**controller.snapshot, 'config': None, 'last': None}
+                controller.render()
+                self.assertEqual(controller.run_now.title(), 'Choose a project…')
+                self.assertTrue(controller.run_now.isEnabled())
+                self.assertEqual(controller.run_now.action(), 'editSettings:')
+                self.assertTrue(controller.chart_row.isHidden())
+                self.assertTrue(controller.notice_row.isHidden())
             finally:
                 controller.close()
