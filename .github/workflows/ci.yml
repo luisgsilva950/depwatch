@@ -11,14 +11,13 @@ permissions:
 jobs:
   verify:
     if: github.event.deleted != true
-    name: Verify (${{ matrix.os }}, Python ${{ matrix.python }})
+    name: Verify (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        python: ['3.10', '3.14']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,26 +25,25 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.0'
-          python-version: ${{ matrix.python }}
+          python-version: '3.14'
           enable-cache: false
       - run: uv sync --locked
       - name: Lint and formatting
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
+        if: matrix.os == 'ubuntu-latest'
         run: make lint
       - name: Prepare native overview captures
-        if: matrix.os == 'macos-latest' && matrix.python == '3.14'
+        if: matrix.os == 'macos-latest'
         run: |
           mkdir -p "$RUNNER_TEMP/overview"
           echo "DEPWATCH_OVERVIEW_IMAGES=$RUNNER_TEMP/overview" >> "$GITHUB_ENV"
       - name: Fixture tests (desktop GUI excluded)
         run: uv run --locked python -m unittest discover -v -s tests
       - name: Upload native overview captures
-        if: matrix.os == 'macos-latest' && matrix.python == '3.14'
+        if: matrix.os == 'macos-latest'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: macos-overview
           path: ${{ runner.temp }}/overview/*.png
           if-no-files-found: error
       - name: Smoke-test installed wheel and sdist
-        if: matrix.python == '3.14'
         run: scripts/check-distributions
