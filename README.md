@@ -218,3 +218,7 @@ The CLI and macOS menu show dates and times in the machine’s time zone, includ
 The macOS window below shows a demo digest with one vulnerability and one malicious package. Each entry includes the affected package, publication time, severity and advisory link.
 
 <img src="docs/images/daily-news.png" width="680" alt="Security news window with complete feed coverage, a high-severity vulnerability in demo-client and a malicious package advisory for demo-helper with unknown severity.">
+
+## License
+
+The [MIT License](LICENSE) covers the DepWatcher code, icons, screenshots and demo GIF.
