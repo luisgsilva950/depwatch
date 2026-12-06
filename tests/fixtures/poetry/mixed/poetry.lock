@@ -1,0 +1,20 @@
+[[package]]
+name = "demo-safe"
+version = "2.0"
+
+[[package]]
+name = "demo-private"
+version = "1.0"
+source = {type = "legacy", url = "https://example.invalid/simple/", reference = "internal"}
+
+[[package]]
+name = "demo-local"
+version = "1.0"
+source = {type = "directory", url = "../demo-local"}
+
+[[package]]
+name = "demo-stale"
+version = "1.0"
+
+[metadata]
+lock-version = "2.0"
