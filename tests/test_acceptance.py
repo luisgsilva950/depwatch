@@ -11,9 +11,9 @@ from unittest.mock import patch
 from packaging.markers import default_environment
 from packaging.requirements import Requirement
 
-from depwatch.adapters.python import _VersionNotFound
-from depwatch.alerts import AlertStore
-from depwatch.cli import main
+from depwatcher.adapters.python import _VersionNotFound
+from depwatcher.alerts import AlertStore
+from depwatcher.cli import main
 
 FIXTURE = Path(__file__).resolve().parent / 'fixtures' / 'monorepo'
 BACKEND = 'backend/requirements.txt'
@@ -50,17 +50,17 @@ class ScanAcceptance(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         alerts = patch(
-            'depwatch.cli.AlertStore', return_value=AlertStore(Path(tmp.name) / 'alerts')
+            'depwatcher.cli.AlertStore', return_value=AlertStore(Path(tmp.name) / 'alerts')
         )
         alerts.start()
         self.addCleanup(alerts.stop)
         self.root = shutil.copytree(FIXTURE, Path(tmp.name) / 'repo')
         self.queries = []
-        osv = patch('depwatch.osv.request_batch', side_effect=self.batch)
+        osv = patch('depwatcher.osv.request_batch', side_effect=self.batch)
         osv.start()
         self.addCleanup(osv.stop)
         resolver = patch(
-            'depwatch.adapters.python.resolve',
+            'depwatcher.adapters.python.resolve',
             return_value={
                 'version': '1',
                 'pip_version': '24.3',
@@ -163,7 +163,7 @@ class ScanAcceptance(unittest.TestCase):
         ):
             with (
                 self.subTest(expected=expected),
-                patch('depwatch.osv.request_batch', return_value=response),
+                patch('depwatcher.osv.request_batch', return_value=response),
             ):
                 code, report = self.scan(self.root, BACKEND)
             self.assertEqual(code, expected)
@@ -175,7 +175,7 @@ class ScanAcceptance(unittest.TestCase):
     def test_text_distinguishes_partial_resolution_from_successful_osv_lookups(self):
         self.resolve.side_effect = RuntimeError('pip resolution failed (exit 1).')
         with patch(
-            'depwatch.osv.request_batch', side_effect=lambda qs: {'results': [{} for _ in qs]}
+            'depwatcher.osv.request_batch', side_effect=lambda qs: {'results': [{} for _ in qs]}
         ):
             out = io.StringIO()
             with redirect_stdout(out), redirect_stderr(io.StringIO()):

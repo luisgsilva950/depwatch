@@ -6,8 +6,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from depwatch.alerts import AlertStore
-from depwatch.cli import main
+from depwatcher.alerts import AlertStore
+from depwatcher.cli import main
 
 
 class MalwareAlerts(unittest.TestCase):
@@ -16,7 +16,7 @@ class MalwareAlerts(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.target = Path(tmp.name, 'repo')
         self.store = AlertStore(Path(tmp.name, 'private'))
-        for name in ('depwatch.cli.AlertStore', 'depwatch.alerts.AlertStore'):
+        for name in ('depwatcher.cli.AlertStore', 'depwatcher.alerts.AlertStore'):
             factory = patch(name, return_value=self.store)
             factory.start()
             self.addCleanup(factory.stop)
@@ -33,7 +33,7 @@ class MalwareAlerts(unittest.TestCase):
             findings.extend({'id': 'MAL-test', 'type': 'malware'} for _ in range(malware))
             return dict(findings=findings, coverage={'complete': complete}, projects=[], errors=[])
 
-        with patch('depwatch.cli.scan', side_effect=[report(2, False), report(0, True)]):
+        with patch('depwatcher.cli.scan', side_effect=[report(2, False), report(0, True)]):
             code, raw, _ = self.cli(
                 'scan', str(self.target), '--type', 'vulnerability', '--format', 'json'
             )

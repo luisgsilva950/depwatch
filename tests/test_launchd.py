@@ -19,11 +19,11 @@ from pathlib import Path
 )
 class LaunchdIntegration(unittest.TestCase):
     def test_isolated_agent_publishes_report_and_disables(self):
-        schedule_class = import_module('depwatch.scheduler').Schedule
+        schedule_class = import_module('depwatcher.scheduler').Schedule
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            label = 'io.depwatch.test.' + uuid.uuid4().hex
-            exe = root / 'depwatch-test'
+            label = 'io.depwatcher.test.' + uuid.uuid4().hex
+            exe = root / 'depwatcher-test'
             kwargs = dict(
                 state_dir=str(root / 'state'),
                 launch_agents_dir=str(root / 'agents'),
@@ -32,9 +32,9 @@ class LaunchdIntegration(unittest.TestCase):
             )
             sched = schedule_class(**kwargs)
             # Only the wrapper's service identity and state paths differ from production.
-            real = str(Path(sys.executable).with_name('depwatch'))
+            real = str(Path(sys.executable).with_name('depwatcher'))
             exe.write_text(
-                f'#!{sys.executable}\nimport sys, os\nfrom depwatch.scheduler import Schedule\nif sys.argv[1:] == ["schedule", "run"]:\n    sys.exit(Schedule(**{kwargs!r}).run())\nos.execv({real!r}, [{real!r}, *sys.argv[1:]])\n'
+                f'#!{sys.executable}\nimport sys, os\nfrom depwatcher.scheduler import Schedule\nif sys.argv[1:] == ["schedule", "run"]:\n    sys.exit(Schedule(**{kwargs!r}).run())\nos.execv({real!r}, [{real!r}, *sys.argv[1:]])\n'
             )
             exe.chmod(0o700)
             target = root / 'test project'

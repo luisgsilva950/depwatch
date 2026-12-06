@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 @unittest.skipUnless(sys.platform == 'darwin', 'requires AppKit')
 class OverviewWindow(unittest.TestCase):
     def test_menu_actions_and_rendered_states(self):
-        ui = import_module('depwatch.menubar')
+        ui = import_module('depwatcher.menubar')
         cocoa = import_module('Foundation')
         app = ui.A.NSApplication.sharedApplication()
         app.setActivationPolicy_(ui.A.NSApplicationActivationPolicyAccessory)

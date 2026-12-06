@@ -94,7 +94,7 @@ def display_alerts(quiet=False, acknowledge=False):
             if notices:
                 print('✅  Displayed alerts acknowledged.')
         elif notices:
-            print('📋  After review, acknowledge with: depwatch alerts --ack')
+            print('📋  After review, acknowledge with: depwatcher alerts --ack')
     except (OSError, RuntimeError) as exc:
         print(f'⚠️  {safe_text(exc)}', file=sys.stderr)
         return 2

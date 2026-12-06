@@ -20,8 +20,8 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name, parse_sdist_filename, parse_wheel_filename
 from packaging.version import InvalidVersion, Version
 
-from depwatch.model import Coord, Graph
-from depwatch.progress import progress
+from depwatcher.model import Coord, Graph
+from depwatcher.progress import progress
 
 NAME = 'Python'
 _INDEX = 'https://pypi.org/simple'
@@ -329,7 +329,7 @@ _blocked = set(_excluded.read_text(encoding='ascii').splitlines()) if _excluded.
 def _deny(name):
     with open('denied.txt', 'a', encoding='ascii') as f:
         f.write(canonicalize_name(name) + chr(10))
-    raise InstallationError('❌  depwatch: cannot verify the package source.')
+    raise InstallationError('❌  depwatcher: cannot verify the package source.')
 def _check(req):
     if req is not None and (req.url or canonicalize_name(req.name) in _blocked):
         _deny(req.name)
@@ -349,7 +349,7 @@ def _index_wheel_only(self, key, value):
     ):
         if self.req is not None:
             _deny(self.req.name)
-        raise InstallationError('❌  depwatch: only public PyPI wheels are allowed.')
+        raise InstallationError('❌  depwatcher: only public PyPI wheels are allowed.')
     _setattr(self, key, value)
 InstallRequirement.__setattr__ = _index_wheel_only
 
@@ -442,7 +442,7 @@ def resolve(
         if parent.is_relative_to(project_dir):
             raise RuntimeError('No temporary directory available outside the project.')
     try:
-        with tempfile.TemporaryDirectory(prefix='depwatch-', dir=parent) as directory:
+        with tempfile.TemporaryDirectory(prefix='depwatcher-', dir=parent) as directory:
             cwd = Path(directory)
             args = [
                 sys.executable,

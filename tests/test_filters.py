@@ -6,9 +6,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from depwatch import osv
-from depwatch.alerts import AlertStore
-from depwatch.cli import main
+from depwatcher import osv
+from depwatcher.alerts import AlertStore
+from depwatcher.cli import main
 
 LOCK = Path(__file__).parent / 'fixtures/monorepo/frontend/package-lock.json'
 
@@ -18,7 +18,7 @@ class FilterTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.alerts = AlertStore(tmp.name)
-        store = patch('depwatch.cli.AlertStore', return_value=self.alerts)
+        store = patch('depwatcher.cli.AlertStore', return_value=self.alerts)
         store.start()
         self.addCleanup(store.stop)
 

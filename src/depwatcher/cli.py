@@ -39,13 +39,13 @@ class Parser(argparse.ArgumentParser):
 
 def _parser():
     p = Parser(
-        prog='depwatch',
+        prog='depwatcher',
         description='🔎  Check project dependencies for known malware and other OSV advisories.',
     )
     p.add_argument(
         '--version',
         action='version',
-        version=f'%(prog)s {version("depwatch")}',
+        version=f'%(prog)s {version("depwatcher")}',
         help='📦  Show the installed version and exit.',
     )
     p.add_argument(
@@ -227,7 +227,7 @@ def main(argv=None):
         return schedule_cli.dispatch(args, parser)
     if args.zsh_plugin:
         sys.stdout.write(
-            files('depwatch').joinpath('depwatch.plugin.zsh').read_text(encoding='utf-8')
+            files('depwatcher').joinpath('depwatcher.plugin.zsh').read_text(encoding='utf-8')
         )
         return 0
     if args.command == 'alerts':

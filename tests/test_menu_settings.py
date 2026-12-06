@@ -13,8 +13,8 @@ class SaveSettings(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
-        self.save = import_module('depwatch.menu_settings').save_settings
-        self.schedule = import_module('depwatch.scheduler').Schedule(
+        self.save = import_module('depwatcher.menu_settings').save_settings
+        self.schedule = import_module('depwatcher.scheduler').Schedule(
             state_dir=root / 'state', launch_agents_dir=root / 'agents', executable=sys.executable
         )
         self.config = dict(path=str(root), interval=1800, types=[], severities=[], tree=False)
@@ -66,7 +66,7 @@ class SaveSettings(unittest.TestCase):
 )
 class NativeSettings(unittest.TestCase):
     def test_cancel_save_and_advanced_preservation(self):
-        ui = import_module('depwatch.menu_settings')
+        ui = import_module('depwatcher.menu_settings')
         foundation = import_module('Foundation')
         app = ui.A.NSApplication.sharedApplication()
         app.setActivationPolicy_(ui.A.NSApplicationActivationPolicyAccessory)
@@ -89,7 +89,7 @@ class NativeSettings(unittest.TestCase):
             def drive(timer):
                 try:
                     panel = app.modalWindow()
-                    self.assertEqual(panel.title(), 'Depwatch Settings')
+                    self.assertEqual(panel.title(), 'DepWatcher Settings')
 
                     def visible(view):
                         for child in view.subviews():
