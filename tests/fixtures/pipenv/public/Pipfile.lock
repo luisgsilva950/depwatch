@@ -1,0 +1,9 @@
+{
+  "_meta": {"pipfile-spec": 6, "sources": [{"name": "main", "url": "https://pypi.org/simple/"}]},
+  "default": {
+    "demo-client": {"index": "main", "version": "==1.0"},
+    "demo_helper": {"version": "==2.0"},
+    "inactive-local": {"path": "../example", "markers": "python_version < '2'"}
+  },
+  "develop": {"demo-helper": {"version": "==2.0", "markers": "python_version >= '3'"}}
+}
