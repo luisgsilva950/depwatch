@@ -129,6 +129,20 @@ if [[ $- == *i* ]] && command -v depwatch >/dev/null; then depwatch alerts --qui
 
 Alternatively, with Zsh completion initialized, `source <(depwatch --zsh-plugin)` loads both completion and the alert hook.
 
+## Versioning and compatibility
+
+Run `depwatch --version` to print `depwatch X.Y.Z` for the installed distribution. Depwatch uses Semantic Versioning for its CLI, scan exit codes, JSON reports and saved settings.
+
+| Change | Before 1.0 | From 1.0 onward | Examples |
+| --- | --- | --- | --- |
+| Compatible fix | Patch | Patch | Correct help text or restore a documented exit code. |
+| Compatible feature | Minor | Minor | Add an optional CLI flag or an optional JSON field. Readers should ignore unknown fields. |
+| Breaking change | Minor | Major | Remove a flag, change the meaning of a scan exit code, rename a required JSON field or require users to reconfigure a saved schedule. |
+
+The report's `schema_version` tracks the JSON format independently of the package version. Keep it for compatible additions and increment it when an existing reader must change. For saved settings, an upgrade that automatically migrates the target, interval and filters while preserving their meaning is compatible. Document migration steps for breaking changes in the release notes.
+
+The authoritative package version is `[project].version` in `pyproject.toml`. To prepare a release, run `uv version --bump minor --no-sync` (substitute `patch` or `major` as appropriate). This updates the project version and its entry in `uv.lock` together. Run `uv lock --check` and commit both files.
+
 ## Development
 
 ```sh

@@ -4,7 +4,7 @@ _depwatch() {
   commands=('scan:🔎  Scan dependencies' 'ecosystems:📦  List supported ecosystems' 'schedule:⏱️  Manage recurring scans' 'menubar:🖥️  Open macOS menu bar controls' 'alerts:🚨  Review malware alerts')
   if (( CURRENT == 2 )); then
     _describe '🛠️  Command' commands
-    _arguments '--zsh-plugin[🐚  Print the Zsh completion plugin]' '--help[❓  Show help]'
+    _arguments '--version[📦  Show the installed version]' '--zsh-plugin[🐚  Print the Zsh completion plugin]' '--help[❓  Show help]'
   elif [[ $words[2] == scan ]]; then
     local context state line
     local -A opt_args

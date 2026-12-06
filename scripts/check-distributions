@@ -11,6 +11,9 @@ for artifact in dist/*.whl dist/*.tar.gz; do
     uv venv "$envdir"
     uv pip install --python "$envdir/bin/python" --require-hashes -r deps.txt
     uv pip install --python "$envdir/bin/python" --no-deps "$artifact"
+    "$envdir/bin/python" -I -c 'from importlib.metadata import version; print("depwatch", version("depwatch"))' > expected-version.txt
+    "$envdir/bin/depwatch" --version > actual-version.txt
+    diff -u expected-version.txt actual-version.txt
     "$envdir/bin/depwatch" ecosystems > ecosystems.txt
     grep -q 'Python' ecosystems.txt && grep -q 'npm' ecosystems.txt || exit 1
     "$envdir/bin/depwatch" --zsh-plugin > plugin.zsh
