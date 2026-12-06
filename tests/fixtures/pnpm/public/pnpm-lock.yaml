@@ -1,0 +1,19 @@
+lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      workspace-lib: {specifier: 'workspace:*', version: 'link:packages/lib'}
+      client: {specifier: '^1', version: '1.0.0(helper@2.0.0)'}
+  packages/lib:
+    devDependencies:
+      helper: {specifier: '^2', version: '2.0.0'}
+packages:
+  client@1.0.0:
+    resolution: {tarball: 'https://registry.npmjs.org/client/-/client-1.0.0.tgz'}
+    peerDependencies: {helper: '^2'}
+  helper@2.0.0:
+    resolution: {tarball: 'https://registry.npmjs.org/helper/-/helper-2.0.0.tgz'}
+snapshots:
+  client@1.0.0(helper@2.0.0):
+    dependencies: {helper: '2.0.0'}
+  helper@2.0.0: {}

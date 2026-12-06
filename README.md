@@ -73,12 +73,15 @@ This run returned `0` because coverage was complete and none of the four advisor
 |---|---|---|
 | Python `requirements.txt` and variants | A wheel-only resolution against public PyPI for Depwatch's Python and platform, including local `-r` includes and `-c` constraints. | Not an inventory of the installed environment. No source builds. If resolution fails, known active public pins can still be checked. |
 | Pipenv `Pipfile.lock` spec 6 | Exact public PyPI pins in default, develop and custom groups, including transitive pins. Markers are evaluated for the scanner environment. | The lockfile records neither roots nor dependency edges. Each group entry is a separate occurrence. Private, local and ambiguous active pins make the scan incomplete. |
+| pnpm `pnpm-lock.yaml` format 9.0 | Workspace importers and transitive snapshots, including peer-qualified versions. | Only a matching public npm tarball URL verifies origin. Integrity-only entries, private tarballs, patches and unresolved links make coverage incomplete. |
 | uv `uv.lock` v1 (revisions 0–5) | Workspace roots, locked groups and extras, and transitive public PyPI pins for the scanner environment. | Requires a locked workspace root. Private, direct and ambiguous dependencies make coverage incomplete. |
 | Poetry `poetry.lock` formats 2.0 and 2.1 | Public PyPI pins and transitive dependencies for the scanner environment, across locked groups and extras. Format 2.1 preserves per-group occurrences and markers. | Format 2.0 lacks per-group resolution data. Without a sibling `pyproject.toml`, project roots are unknown. Private, direct and ambiguous active dependencies make coverage incomplete. |
 | Bundler `Gemfile.lock` (Bundler 1, 2 and 4 text format) | Public RubyGems specs and locked dependency edges across listed platforms. | Git, path, private or ambiguous sources and unsupported entries make coverage incomplete. No Ruby code is evaluated. |
 | npm `package-lock.json` v2/v3 | Package occurrences and edges recorded in the lockfile, including nested dependencies and workspaces. | Does not run npm or lifecycle scripts. A bundled package with no independently verifiable public source stays in the tree but is not sent to OSV. |
 
 A directory scan skips locations such as `.git`, virtual environments and `node_modules`. A missing compatible public wheel is reported under `coverage.not_found`; that alone does not make coverage incomplete. Unknown active sources, resolver failures and failed OSV requests can.
+
+Use `depwatch scan --tree path/to/pnpm-lock.yaml` or scan its directory. Depwatch reads the lockfile without invoking pnpm.
 
 Use `depwatch scan --tree path/to/uv.lock` or pass the workspace directory to inspect locked uv dependencies without installing them.
 

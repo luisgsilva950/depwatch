@@ -39,7 +39,7 @@ def _installed_name(loc):
     return name if _PACKAGE.fullmatch(name) else None
 
 
-def _coordinate(record, name):
+def public_coordinate(record, name):
     version = record.get('version')
     if record.get('private') is True:
         return None, 'Package is marked private.'
@@ -175,7 +175,7 @@ def analyze(path: Path, project: str) -> Graph:
         ):
             skip(loc, bundled_source(loc))
         elif name:
-            coord, reason = _coordinate(record, label)
+            coord, reason = public_coordinate(record, label)
             if reason:
                 skip(loc, reason)
         elif 'node_modules' in loc.split('/'):
