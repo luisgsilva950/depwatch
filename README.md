@@ -164,3 +164,7 @@ CI checks Ruff, runs fixture-based tests on Linux and macOS, and checks clean in
 ### Daily security news
 
 Run `depwatch news` or choose **Security news…** in the macOS shield menu to read advisories published today in your local time zone. Both use the [GitHub global security advisories API](https://docs.github.com/en/rest/security-advisories/global-advisories) across the ecosystems in its reviewed and malware feeds. The digest groups shared advisory identifiers and reports partial coverage if either feed fails. Use **Refresh** in the window or rerun the command to update. Reading news does not require a project.
+
+The macOS window below shows a demo digest with one vulnerability and one malicious package. Each entry includes the affected package, publication time, severity and advisory link.
+
+<img src="docs/images/daily-news.png" width="680" alt="Security news window with complete feed coverage, a high-severity vulnerability in demo-client and a malicious package advisory for demo-helper with unknown severity.">
