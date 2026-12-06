@@ -1,52 +1,26 @@
 # Depwatch
 
-Depwatch checks Python and npm dependencies against [OSV](https://osv.dev/). A finding tells you **which package version was flagged, which project contains it, and how it entered the dependency tree**. The report also tells you what Depwatch could not check. It looks up known advisories; it does not inspect package code or certify that a package is safe.
+Depwatch scans Python requirements and npm lockfiles for [known malware and vulnerabilities](https://osv.dev/). Use the CLI to trace a finding back to a dependency. On macOS, the shield-and-eye menu shows the latest scan and lets you schedule the next one.
 
-![Depwatch terminal report showing the dependency path and four OSV advisories for lodash 4.17.20](docs/images/v0.4.0/terminal-report.png)
+[Run your first scan](#first-scan) · [Interpret a result](#exit-codes-and-ci) · [Open the macOS menu](#macos-menu-bar-and-scheduled-scans)
 
-In this `depwatch scan --tree` run, OSV returned four advisories for `lodash@4.17.20`. None was classified as known malware, so the complete scan exited with `0`. No npm package was installed or executed.
+Depwatch looks up advisories, not package contents. **“No known malware” is not a safety verdict.** Check whether the scan was complete before acting on the count.
 
 ## First scan
 
-With Python 3.10+ and [uv](https://docs.astral.sh/uv/), install the CLI from a checkout:
+From a checkout, run the included [npm lockfile](tests/fixtures/monorepo/frontend/package-lock.json) with Python 3.10+ and [uv](https://docs.astral.sh/uv/). No global install or `npm install` is needed:
 
 ```sh
 git clone https://github.com/luisgsilva950/depwatch.git
 cd depwatch
-uv tool install .
-depwatch ecosystems
+uv run --locked depwatch scan --tree tests/fixtures/monorepo/frontend/package-lock.json
 ```
 
-```text
-📦  Python
-📦  npm
-```
+<img src="docs/images/v0.4.0/scan-complete.png" width="800" alt="Terminal scan: demo-leaf appears under demo-left and demo-right. All three OSV lookups completed and the command returned 0.">
 
-If `depwatch` is not on your `PATH`, run `uv tool update-shell` and open a new terminal. Alternatively, use `pipx install .` from the checkout. To try it without installing a global command, use `uv run --locked depwatch`.
+The screenshot uses the same lockfile, with progress redirected to `scan.log`. There are **four occurrences but only three lookups**: both parents use `demo-leaf@2.0.0`. OSV returned no advisories in this run; future results can change.
 
-Try the included [npm fixture](tests/fixtures/monorepo/frontend/package-lock.json) before scanning your own project:
-
-```sh
-depwatch scan --tree tests/fixtures/monorepo/frontend/package-lock.json
-```
-
-The fixture has four package occurrences but only three distinct versions to look up: `demo-leaf@2.0.0` occurs under two different parents. Here is the output from one run (progress on stderr omitted):
-
-```text
-📁  package-lock.json — npm lockfile · 4 occurrences
-🌳  package-lock.json
-  📦  demo-left@1.0.0
-    📦  demo-leaf@2.0.0
-  📦  demo-right@1.0.0
-    📦  demo-leaf@2.0.0
-
---------
-
-📋  Final scan report
-✅  Scan complete · 1 project · OSV lookups: 3/3
-📊  Finding occurrences shown: 0 · known malware: 0 · other OSV advisories: 0
-ℹ️  No advisories found in the checked packages.
-```
+For a `depwatch` command on your `PATH`, run `uv tool install .` (or `pipx install .`) from the checkout. If needed, run `uv tool update-shell` and open a new terminal. **Do not use `pip install depwatch`**: that PyPI name belongs to a different project.
 
 ## Scan your project
 
@@ -73,6 +47,19 @@ depwatch scan --format json > report.json 2> scan.log
 
 With `--format json`, stdout is a single JSON document (`schema_version: 1`); progress stays on stderr. `projects` describes the inputs, analysis environment and occurrence counts. `--tree` adds nodes and edges. `findings` contains the advisory ID, link, package version, project, occurrence and dependency path when known. `coverage` records successful lookups and gaps. A failed lookup is not an empty result.
 
+**What an incomplete scan looks like.** This demo lockfile points to an alternative registry. Depwatch kept the dependency in the tree but did not send its name to OSV. Zero findings **and exit `2`** means the package was not checked.
+
+<img src="docs/images/v0.4.0/scan-incomplete.png" width="800" alt="Terminal scan of demo-internal: the alternative registry is skipped, zero OSV lookups are made, coverage is incomplete, and the shell reports exit 2.">
+
+<details>
+<summary>See a complete scan with vulnerabilities but no known malware</summary>
+
+![Terminal report showing four OSV advisories and their dependency paths for lodash 4.17.20](docs/images/v0.4.0/terminal-report.png)
+
+This run returned `0` because coverage was complete and none of the four advisories was classified as malware. If your CI also rejects vulnerabilities, inspect the JSON findings rather than relying on the exit code alone.
+
+</details>
+
 ### What gets checked?
 
 | Input | What the tree represents | Important limit |
@@ -86,13 +73,24 @@ A directory scan skips locations such as `.git`, virtual environments and `node_
 
 ## macOS menu bar and scheduled scans
 
-Run `depwatch menubar` in a logged-in macOS session and leave it running. Look for the **shield with an eye** in the menu bar. It adapts to the menu bar appearance; a number appears beside it only when malware alerts are pending.
+Run `depwatch menubar` in a logged-in macOS session. Click the **shield with an eye** near the clock to see the latest verdict, pending alerts, and run history. Leave the app running to keep the icon visible.
 
-![Depwatch terminal recording: a dependency scan finishes, then depwatch menubar starts and the shield appears in the macOS menu bar](docs/images/v0.4.0/terminal-menubar.gif)
+<img src="docs/images/v0.4.0/menubar-history.png" width="360" alt="Depwatch shield with badge 2 above the open menu. The latest scan found malware; the chart distinguishes clean, incomplete, and failed runs.">
 
-On first use, click the shield and choose **Choose a project…**. Select a folder or manifest and save. **Run scan now** starts a single scan; recurring scans are off until you enable them in **Settings…**. Settings also controls the interval. Expand **Advanced** for finding types, severities and dependency trees. The menu and CLI share one schedule per user.
+This menu uses **demo history**. The `2` beside the shield is the pending malware count, not the number of runs. A bar marked `^` is a lower bound; `×` means the run failed without a result.
+
+On first use, select **Choose a project…**, pick a folder or manifest, and save. **Run scan now** starts one scan. Recurring scans stay off until you enable them in **Settings…**. Expand **Advanced** only if you need filters or dependency trees.
 
 <img src="docs/images/v0.4.0/menubar-settings.png" width="448" alt="Depwatch Settings with a project picker, scan interval, recurring scans control and collapsed Advanced options">
+
+<details>
+<summary>Watch a terminal scan and the menu bar launch</summary>
+
+![Terminal recording: a dependency scan finishes and depwatch menubar starts](docs/images/v0.4.0/terminal-menubar.gif)
+
+</details>
+
+The CLI and menu share one schedule per user:
 
 ```sh
 depwatch schedule set --every 6h -- scan "$HOME/projects/my-app" --type malware
@@ -104,15 +102,11 @@ depwatch schedule disable               # Stop recurring scans; keep settings
 
 ### Read the run history
 
-Open the Depwatch menu to see the selected target, the latest scan verdict and the trend across runs. In this **demo history**, the latest scan completed with two known malware occurrences. The `2` beside the shield shows the pending count; `2+` would mean at least two.
-
-<img src="docs/images/v0.4.0/menubar-history.png" width="360" alt="Open Depwatch menu for demo-project: latest scan found malware; eight runs are plotted, including clean, incomplete and failed runs.">
-
-Open **History** for the latest report, chart range and individual runs. Choose **Run details · oldest first** for timestamps and counts. In this example, the 11:00 UTC scan found *at least two* occurrences; the 12:00 scan failed without a result. Neither means zero.
-
-<img src="docs/images/v0.4.0/menubar-history-options.png" width="212" alt="History submenu with Open latest report, Run details and Chart range">
+Open **History → Run details · oldest first** for timestamps and counts. In the demo below, the 11:00 UTC scan found *at least two* malware occurrences; the 12:00 scan failed without producing a result. Neither means zero.
 
 <img src="docs/images/v0.4.0/menubar-run-details.png" width="408" alt="Run details for eight demo scans: 11:00 UTC is incomplete with at least two malware occurrences, 12:00 failed, and 15:00 completed with two.">
+
+The [History submenu](docs/images/v0.4.0/menubar-history-options.png) also opens the latest report and changes the chart range.
 
 The menu chart shows the last 10, 25 or 50 scheduled runs for the selected target, including **Run scan now**. Bars count malware occurrences *before* filtering. An incomplete run shows only what was found; a failed run without a report is not a zero. One-off `depwatch scan` commands can raise alerts but do not enter the chart.
 
