@@ -4,6 +4,8 @@ import AppKit as A
 import objc
 from Foundation import NSMakePoint, NSMakeRect, NSString
 
+from .display_time import local_timestamp
+
 
 def run_detail(run):
     count = run['malware']
@@ -13,7 +15,7 @@ def run_detail(run):
         result = f'Incomplete · at least {count} malware'
     else:
         result = f'Complete · {count} malware'
-    return f'{run["finished_at"]} · {result}'
+    return f'{local_timestamp(run["finished_at"])} · {result}'
 
 
 def _text(text, x, y, size, color):

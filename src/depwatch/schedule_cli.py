@@ -7,6 +7,7 @@ import sys
 from importlib import import_module
 from pathlib import Path
 
+from .display_time import local_timestamp
 from .progress import safe_text
 
 
@@ -66,7 +67,7 @@ def _show(status):
         verdict = {0: 'complete without known malware', 1: 'known malware', 2: 'incomplete'}.get(
             last['code'], 'execution failed'
         )
-        print(f'📋  Last attempt: {last["finished_at"]} · {verdict}')
+        print(f'📋  Last attempt: {local_timestamp(last["finished_at"])} · {verdict}')
     print(f'📄  Report location: {safe_text(status["report_path"])}')
 
 

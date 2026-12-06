@@ -85,7 +85,7 @@ class MenuIntegration(unittest.TestCase):
                             self.assertEqual(len(items), limit)
                             self.assertEqual(
                                 [i.title().split(' · ')[0] for i in items],
-                                [r['finished_at'] for r in history[-limit:]],
+                                [ui.local_timestamp(r['finished_at']) for r in history[-limit:]],
                             )
                             titles = [i.title() for i in items[-5:]]
                             self.assertIn('Failed · no result', titles[0])

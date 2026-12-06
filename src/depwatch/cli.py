@@ -10,7 +10,7 @@ from importlib.resources import files
 from itertools import chain
 from pathlib import Path
 
-from . import osv, schedule_cli
+from . import news, osv, schedule_cli
 from .adapters import ADAPTERS
 from .alerts import AlertStore, display_alerts, malware_count
 from .core import exit_code, scan
@@ -81,6 +81,7 @@ def _parser():
         action='append',
         help='🎚️  Show this exact OSV severity (repeatable; fetches advisory details).',
     )
+    sub.add_parser('news', help='Read today’s public security advisories.')
     sub.add_parser('ecosystems', help='📦  List the supported ecosystems.')
     alerts = sub.add_parser('alerts', help='🚨  Review unread local malware detections.')
     alerts.add_argument(
@@ -125,6 +126,13 @@ def _final_report(report):
         f'📊  Finding occurrences shown: {len(findings)} · known malware: {malware}'
         f' · other OSV advisories: {len(findings) - malware}'
     )
+    detected = report.get('filters', {}).get('malware', malware)
+    if detected:
+        print('🚨  Known malware detected. Review the affected packages and dependency paths.')
+    elif not coverage['complete']:
+        print('🧩  Coverage has gaps. Review the diagnostics above before trusting this scan.')
+    elif total:
+        print('🛡️  No known malware detected in the checked packages.')
     if selection := report.get('filters'):
         print(
             f'🔎  Filters: showing {len(report["findings"])}/{selection["total"]} finding occurrences · malware before filtering: {selection["malware"]}'
@@ -224,6 +232,10 @@ def main(argv=None):
         return 0
     if args.command == 'alerts':
         return display_alerts(args.quiet, args.ack)
+    if args.command == 'news':
+        summary, complete = news.digest()
+        print(summary)
+        return 0 if complete else 2
     if args.command == 'ecosystems':
         for adapter in ADAPTERS:
             print(f'📦  {adapter.NAME}')

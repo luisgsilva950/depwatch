@@ -105,7 +105,7 @@ depwatch schedule disable               # Stop recurring scans; keep settings
 
 ### Read the run history
 
-Open **History → Run details · oldest first** for timestamps and counts. In the demo below, the 11:00 UTC scan found *at least two* malware occurrences; the 12:00 scan failed without producing a result. Neither means zero.
+Open **History → Run details · oldest first** for timestamps and counts. In the v0.4.0 capture below, the 11:00 UTC scan found *at least two* malware occurrences; the 12:00 scan failed without producing a result. Neither means zero.
 
 <img src="docs/images/v0.4.0/menubar-run-details.png" width="408" alt="Run details for eight demo scans: 11:00 UTC is incomplete with at least two malware occurrences, 12:00 failed, and 15:00 completed with two.">
 
@@ -160,3 +160,13 @@ The [acceptance tests](tests/test_acceptance.py) exercise a mixed Python/npm [fi
 CI runs on branch pushes and on opened, updated, or reopened pull requests, including PRs from forks. Use a fork and open a PR if you do not have write access to this repository. The workflow uses a read-only token; it does not publish packages or grant push access.
 
 CI checks Ruff, runs fixture-based tests on Linux and macOS, and checks clean installs of both distribution formats. The desktop smoke check is separate: run `make gui-smoke` in a logged-in macOS desktop session. A successful hosted job with skipped AppKit tests is not evidence that the desktop check passed.
+
+### Daily security news
+
+Run `depwatch news` or choose **Security news…** in the macOS shield menu to read advisories published today in your local time zone. Both use the [GitHub global security advisories API](https://docs.github.com/en/rest/security-advisories/global-advisories) across the ecosystems in its reviewed and malware feeds. The digest groups shared advisory identifiers and reports partial coverage if either feed fails. Use **Refresh** in the window or rerun the command to update. Reading news does not require a project.
+
+The CLI and macOS menu show dates and times in the machine’s time zone, including the offset or abbreviation in effect when the event occurred. Saved timestamps and JSON output retain their ISO 8601 format.
+
+The macOS window below shows a demo digest with one vulnerability and one malicious package. Each entry includes the affected package, publication time, severity and advisory link.
+
+<img src="docs/images/daily-news.png" width="680" alt="Security news window with complete feed coverage, a high-severity vulnerability in demo-client and a malicious package advisory for demo-helper with unknown severity.">

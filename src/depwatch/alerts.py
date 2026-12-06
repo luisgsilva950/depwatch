@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from .display_time import local_timestamp
 from .progress import safe_text
 
 
@@ -86,7 +87,7 @@ def display_alerts(quiet=False, acknowledge=False):
         for n in notices:
             status = 'complete' if n['complete'] else 'incomplete'
             print(
-                f'🚨  Known malware: {n["malware"]} finding occurrence(s) · {safe_text(n["path"])} · scan {status} · {safe_text(n["finished_at"])}'
+                f'🚨  Known malware: {n["malware"]} finding occurrence(s) · {safe_text(n["path"])} · scan {status} · {local_timestamp(n["finished_at"])}'
             )
         if acknowledge:
             store.acknowledge(notices)

@@ -1,6 +1,6 @@
 """Native macOS menu for the per-user depwatch schedule."""
 
-from datetime import datetime, timezone
+from datetime import datetime
 from functools import partial
 from importlib.resources import files
 from pathlib import Path
@@ -11,10 +11,13 @@ import AppKit as A
 import objc
 from Foundation import NSURL, NSMakeRect, NSObject, NSRunLoopCommonModes, NSTimer
 
+from . import news
 from .alerts import AlertStore
 from .chart import MalwareHistoryChart, run_detail
+from .display_time import local_timestamp
 from .menu_settings import edit_settings, save_settings
 from .progress import safe_text
+from .reader_window import ReaderWindow
 from .scheduler import Schedule
 
 _ERRORS = (ValueError, OSError, RuntimeError, SubprocessError)
@@ -59,7 +62,7 @@ def _review_alerts(notices):
         '\n\n'.join(
             f'{safe_text(n["path"])}\n'
             f'{"" if n["complete"] else "At least "}{n["malware"]} malware '
-            f'· {safe_text(n["finished_at"])}'
+            f'· {local_timestamp(n["finished_at"])}'
             for n in notices
         )
     )
@@ -73,14 +76,14 @@ def _latest(last, history):
         return 'No scans yet'
     run = history[-1] if history and history[-1]['finished_at'] == last['finished_at'] else None
     prefix = 'Last scan' if run else 'Latest across targets'
-    when = datetime.fromisoformat(last['finished_at']).astimezone(timezone.utc)
+    when = local_timestamp(last['finished_at'])
     count = run['malware'] if run else None
     verdict = {
         0: 'no known malware',
         1: f'{count} malware detected' if count is not None else 'known malware found',
         2: 'incomplete' if not count else f'incomplete · at least {count} malware',
     }.get(last['code'], 'failed · no result')
-    return f'{prefix}: {when:%d %b, %H:%M UTC} · {verdict}'
+    return f'{prefix}: {when} · {verdict}'
 
 
 class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
@@ -140,6 +143,9 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
             choice.setTarget_(self)
         self.range_row.setSubmenu_(self.range_menu)
         self.range_row.setEnabled_(True)
+        self.news_window = None
+        self.last_news_refresh = None
+        self.add_item('Security news…', 'showNews:')
         self.settings = self.add_item('Settings…', 'editSettings:')
         self.menu.addItem_(A.NSMenuItem.separatorItem())
         self.add_item('Quit Depwatch', 'quitMenu:')
@@ -314,6 +320,43 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
 
     def finishWork_(self, callback):
         callback()
+
+    def showNews_(self, sender):
+        if self.news_window is None:
+            self.news_window = ReaderWindow('Security news', self, 'refreshNews:')
+        self.news_window.open()
+        self.refreshNews_(sender)
+
+    def refreshNews_(self, sender):
+        reader = self.news_window
+        if not reader.refresh.isEnabled():
+            return
+        reader.refresh.setEnabled_(False)
+        reader.text.setString_('Loading today’s advisories…')
+        day = datetime.now().date()
+
+        def work():
+            summary, complete = news.digest(day)
+
+            def finish():
+                if complete:
+                    self.last_news_refresh = datetime.now().astimezone()
+                elif self.last_news_refresh:
+                    reader.text.setString_(
+                        summary
+                        + f'\n\n🕒  Last successful refresh: {local_timestamp(self.last_news_refresh)}'
+                    )
+                if complete or not self.last_news_refresh:
+                    reader.text.setString_(summary)
+                reader.refresh.setEnabled_(True)
+
+            with objc.autorelease_pool():
+                if not self.closing:
+                    self.performSelectorOnMainThread_withObject_waitUntilDone_(
+                        'finishWork:', finish, False
+                    )
+
+        Thread(target=work, name='depwatch-news', daemon=True).start()
 
     def scanNow_(self, sender):
         self.start('Scan in progress…', self.schedule.run)
