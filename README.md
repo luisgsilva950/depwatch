@@ -1,6 +1,6 @@
 # Depwatch
 
-Depwatch scans Python requirements, Pipenv lockfiles and npm lockfiles for [known malware and vulnerabilities](https://osv.dev/). Use the CLI to trace a finding back to a dependency. On macOS, the shield-and-eye menu shows the latest scan and lets you schedule the next one.
+Depwatch scans Python requirements, Pipenv, Bundler and npm lockfiles for [known malware and vulnerabilities](https://osv.dev/). Use the CLI to trace a finding back to a dependency. On macOS, the shield-and-eye menu shows the latest scan and lets you schedule the next one.
 
 [Run your first scan](#first-scan) · [Interpret a result](#exit-codes-and-ci) · [Open the macOS menu](#macos-menu-bar-and-scheduled-scans)
 
@@ -66,9 +66,12 @@ This run returned `0` because coverage was complete and none of the four advisor
 |---|---|---|
 | Python `requirements.txt` and variants | A wheel-only resolution against public PyPI for Depwatch's Python and platform, including local `-r` includes and `-c` constraints. | Not an inventory of the installed environment. No source builds. If resolution fails, known active public pins can still be checked. |
 | Pipenv `Pipfile.lock` spec 6 | Exact public PyPI pins in default, develop and custom groups, including transitive pins. Markers are evaluated for the scanner environment. | The lockfile records neither roots nor dependency edges. Each group entry is a separate occurrence. Private, local and ambiguous active pins make the scan incomplete. |
+| Bundler `Gemfile.lock` (Bundler 1, 2 and 4 text format) | Public RubyGems specs and locked dependency edges across listed platforms. | Git, path, private or ambiguous sources and unsupported entries make coverage incomplete. No Ruby code is evaluated. |
 | npm `package-lock.json` v2/v3 | Package occurrences and edges recorded in the lockfile, including nested dependencies and workspaces. | Does not run npm or lifecycle scripts. A bundled package with no independently verifiable public source stays in the tree but is not sent to OSV. |
 
 A directory scan skips locations such as `.git`, virtual environments and `node_modules`. A missing compatible public wheel is reported under `coverage.not_found`; that alone does not make coverage incomplete. Unknown active sources, resolver failures and failed OSV requests can.
+
+Use `depwatch scan --tree path/to/Gemfile.lock` to inspect Bundler dependency paths.
 
 Scan a Pipenv project with `depwatch scan path/to/Pipfile.lock` or pass its directory for discovery. Depwatch reads named indexes from `_meta.sources`. An entry without an index can be checked only when all declared sources identify public PyPI.
 
