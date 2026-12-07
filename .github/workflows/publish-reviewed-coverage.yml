@@ -44,6 +44,8 @@ jobs:
         run: |
           test -s "$RUNNER_TEMP/verified-coverage/coverage.xml"
           branch=$(python3 scripts/coverage-pr-head "$PR" "$SHA")
+          master=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
+          test "$master" = "$GITHUB_SHA"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
         with:
