@@ -1,6 +1,9 @@
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+import yaml
 
 from depwatcher.core import exit_code, scan
 
@@ -16,7 +19,7 @@ class PnpmScan(unittest.TestCase):
             return {
                 'results': [
                     {'vulns': [{'id': record} for record in ids]}
-                    if r['package']['name'] == 'helper'
+                    if r == {'package': {'ecosystem': 'npm', 'name': 'helper'}, 'version': '2.0.0'}
                     else {}
                     for r in rows
                 ]
@@ -59,3 +62,40 @@ class PnpmScan(unittest.TestCase):
             self.assertEqual(exit_code(scan(FIXTURES / 'unsupported')), 2)
             request.assert_not_called()
             self.assertEqual(exit_code(scan(FIXTURES / 'public')), 2)
+
+    def test_invalid_inventory_is_incomplete_not_empty(self):
+        for fields in (
+            'importers: {}\n',
+            'importers: {.: {}}\nsnapshots: []\n',
+            'importers: {.: {}}\npatchedDependencies: []\n',
+            'importers: {.: {}}\nimporters: {.: {}}\n',
+        ):
+            with self.subTest(fields=fields), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp, 'pnpm-lock.yaml')
+                path.write_text("lockfileVersion: '9.0'\n" + fields)
+                report, queries = self.report(path, [])
+                self.assertEqual(exit_code(report), 2)
+                self.assertEqual([e['project'] for e in report['errors']], [path.name])
+                self.assertEqual(queries, [])
+
+    def test_shared_patched_snapshot_keeps_public_child_for_each_importer(self):
+        lock = yaml.safe_load((FIXTURES / 'public/pnpm-lock.yaml').read_text())
+        client = lock['importers']['.']['dependencies']['client']
+        lock['importers'] = {i: {'dependencies': {'client': client}} for i in ('.', 'apps/web')}
+        lock['patchedDependencies'] = {'client@1.0.0': {'path': 'patches/client.patch'}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, 'pnpm-lock.yaml')
+            path.write_text(yaml.safe_dump(lock))
+            report, queries = self.report(path, ['OTHER-helper'])
+        self.assertEqual(exit_code(report), 2)
+        self.assertEqual(queries, [({'ecosystem': 'npm', 'name': 'helper'}, '2.0.0')])
+        self.assertEqual([s['package'] for s in report['coverage']['skipped']], ['client'] * 2)
+        (hit,) = report['findings']
+        self.assertEqual(hit['id'], 'OTHER-helper')
+        (project,) = report['projects']
+        edges = project['edges']
+        self.assertCountEqual([project['nodes'][key] for key in edges['']], ['.', 'apps/web'])
+        for importer in edges['']:
+            (parent,) = edges[importer]
+            self.assertEqual(project['nodes'][parent], 'client@1.0.0')
+            self.assertEqual(edges[parent], [hit['occurrence']])

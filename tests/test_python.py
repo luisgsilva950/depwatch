@@ -69,7 +69,7 @@ class PythonAdapterTests(unittest.TestCase):
         self.assertTrue(graph.errors)
         self.assertTrue(
             any(
-                s['file'].endswith('sub/base.txt')
+                Path(s['file']) == self.root / 'sub' / 'base.txt'
                 and s['line'] == 3
                 and not s['incomplete']
                 and s['package'] == 'inactive'
@@ -123,6 +123,45 @@ class PythonAdapterTests(unittest.TestCase):
                     any(s['file'] == str(root) and s['line'] == 2 for s in graph.skipped)
                 )
                 self.assertNotIn('secret', repr(graph.skipped))
+
+    def test_unreadable_include_preserves_consuming_root_without_guessing_pins(self):
+        root = self.file('requirements.txt', '-r "unfinished\n-r requirements-child.txt\nknown==1')
+        child = self.file('requirements-child.txt', 'partial==1\\')
+        self.assertEqual(python.roots([child, root]), [root])
+        with patch.object(python, 'resolve') as resolver:
+            graph = python.analyze(root, 'test')
+        resolver.assert_not_called()
+        self.assertFalse(coordinates(graph))
+        self.assertEqual(
+            {(s['file'], s['line']) for s in graph.skipped},
+            {(str(root), 1), (str(root), 2), (str(root), 3)},
+        )
+
+    def test_local_archive_and_editable_names_block_only_the_corresponding_pins(self):
+        root = self.file(
+            'workspace/requirements.txt',
+            '-e .\n-e git+https://example.invalid/repo#egg=editable\n'
+            './dist/archive-1.tar.gz\n-e https://example.invalid/project\n'
+            'workspace==1\neditable==2\narchive==3\nknown===4\n',
+        )
+        with patch.object(python, 'resolve', return_value=report(item('known', '4'))) as resolver:
+            graph = python.analyze(root, 'test')
+        self.assertEqual(resolver.call_args.args[0], ['known===4'])
+        self.assertEqual(coordinates(graph), {('known', '4')})
+        self.assertEqual({s['line'] for s in graph.skipped if s['incomplete']}, set(range(1, 8)))
+
+    def test_unsupported_options_versions_and_markers_do_not_hide_public_sibling(self):
+        root = self.file(
+            'requirements.txt',
+            '--prefer-binary\nbad-hash==1 --hash=sha256:ab\nlocal==1+dev\n'
+            'unknown===unversioned\nconditional; os_name ~= "not-a-version"\n'
+            'archive.zip; python_version >= "3"\nknown==2\n',
+        )
+        with patch.object(python, 'resolve', return_value=report(item('known', '2'))) as resolver:
+            graph = python.analyze(root, 'test')
+        self.assertEqual(resolver.call_args.args[0], ['known==2'])
+        self.assertEqual(coordinates(graph), {('known', '2')})
+        self.assertEqual({s['line'] for s in graph.skipped if s['incomplete']}, set(range(1, 7)))
 
     def test_direct_vcs_local_and_editable_aliases_do_not_become_public(self):
         root = self.file(
@@ -242,11 +281,12 @@ class PythonAdapterTests(unittest.TestCase):
             coordinates(graph), {('missing', '3'), ('parent', '1'), ('leaf', '7'), ('healthy', '1')}
         )
 
-    def test_network_and_conflict_errors_are_not_reported_as_missing_versions(self):
+    def test_inconclusive_pip_diagnostics_do_not_establish_a_missing_version(self):
         path = self.file('requirements.txt', 'demo-client==1.2.0\n')
         for diagnostic in (
             b'WARNING: Retrying https://user:secret@private.invalid/simple\nERROR: No matching distribution found for demo-client==1.2.0\n',
             b'ERROR: ResolutionImpossible\n',
+            b'ERROR: No matching distribution found for demo-client==',  # Truncated stderr.
         ):
 
             def reject(args, *, stderr, diagnostic=diagnostic, **kwargs):
@@ -260,6 +300,140 @@ class PythonAdapterTests(unittest.TestCase):
                 graph = python.analyze(path, 'test')
             self.assertTrue(graph.errors[0].startswith('❌  pip resolution failed'))
             self.assertNotIn('secret', graph.errors[0])
+            self.assertEqual(graph.unavailable, [])
+            self.assertEqual(coordinates(graph), {('demo-client', '1.2.0')})
+
+    def test_transport_failure_after_missing_pin_keeps_both_distinct_outcomes(self):
+        root = self.file(
+            'requirements.txt',
+            'missing==1\nknown==2\nlocal @ file:../vendor/local.whl\n',
+        )
+
+        def resolve_batch(args, *, cwd, stderr, **kwargs):
+            self.assertEqual((cwd / 'excluded.txt').read_text().splitlines(), ['local'])
+            if 'missing==1' in (cwd / 'req.txt').read_text().splitlines():
+                stderr.write(b'ERROR: No matching distribution found for missing==1\n')
+            else:
+                self.assertEqual((cwd / 'unavailable.txt').read_text().splitlines(), ['missing==1'])
+                (cwd / 'transport-error').touch()
+            return subprocess.CompletedProcess(args, 1)
+
+        with patch.object(python.subprocess, 'run', side_effect=resolve_batch):
+            graph = python.analyze(root, 'test')
+        self.assertEqual(coordinates(graph), {('missing', '1'), ('known', '2')})
+        self.assertEqual([(u['package'], u['line']) for u in graph.unavailable], [('missing', 1)])
+        self.assertTrue(any('Could not access the public index' in e for e in graph.errors))
+        self.assertEqual({s['package'] for s in graph.skipped}, {'known', 'local'})
+
+    def test_repeated_missing_transitive_is_incomplete_not_a_retry_loop(self):
+        root = self.file('requirements.txt', 'parent==1')
+        missing = python._VersionNotFound(Requirement('leaf==1'))
+        with patch.object(python, 'resolve', side_effect=[missing, missing]):
+            graph = python.analyze(root, 'test')
+        self.assertEqual(coordinates(graph), {('parent', '1')})
+        self.assertTrue(any('remaining dependency graph' in e for e in graph.errors))
+        self.assertEqual([s['package'] for s in graph.skipped], ['parent'])
+
+    def test_resolver_requires_work_area_outside_scanned_project(self):
+        root = self.file('repo/requirements.txt', 'known==1\n')
+        tempdir = root.parent / 'tmp'
+        tempdir.mkdir()
+        outside = self.root / 'home'
+        outside.mkdir()
+
+        def isolated(args, *, cwd, **kwargs):
+            self.assertEqual(cwd.parent, outside)
+            (cwd / 'report.json').write_text(json.dumps(report(item('known'))))
+            return subprocess.CompletedProcess(args, 0)
+
+        with (
+            patch.object(tempfile, 'gettempdir', return_value=str(tempdir)),
+            patch.object(python.subprocess, 'run', side_effect=isolated) as runner,
+        ):
+            with patch.object(Path, 'home', return_value=outside):
+                healthy = python.analyze(root, 'test')
+            with patch.object(Path, 'home', return_value=root.parent):
+                incomplete = python.analyze(root, 'test')
+        runner.assert_called_once()
+        self.assertEqual(coordinates(healthy), {('known', '1')})
+        self.assertFalse(healthy.errors or healthy.skipped)
+        self.assertEqual(coordinates(incomplete), {('known', '1')})
+        self.assertTrue(any('outside the project' in e for e in incomplete.errors))
+        self.assertEqual([s['package'] for s in incomplete.skipped], ['known'])
+
+    def test_failed_resolver_or_invalid_output_preserves_only_direct_pins(self):
+        root = self.file('requirements.txt', 'pinned==1\nfloating\n')
+        for mode, reason in (
+            ('timeout', 'timed out'),
+            ('missing', 'read its report'),
+            ('array', 'Invalid pip report'),
+        ):
+
+            def incomplete(args, *, cwd, timeout, mode=mode, **kwargs):
+                if mode == 'timeout':
+                    raise subprocess.TimeoutExpired(args, timeout)
+                if mode == 'array':
+                    (cwd / 'report.json').write_text('[]')
+                return subprocess.CompletedProcess(args, 0)
+
+            with (
+                self.subTest(mode=mode),
+                patch.object(python.subprocess, 'run', side_effect=incomplete),
+            ):
+                graph = python.analyze(root, 'test')
+                self.assertEqual(coordinates(graph), {('pinned', '1')})
+                self.assertTrue(any(reason in e for e in graph.errors), graph.errors)
+                self.assertEqual({s['package'] for s in graph.skipped}, {'pinned', 'floating'})
+
+    def test_invalid_resolver_metadata_never_advertises_resolved_dependencies(self):
+        root = self.file('requirements.txt', 'pinned==1\nfloating\n')
+        valid = item('floating')
+        for data in (
+            report(valid) | {'version': 'unknown'},
+            report(valid) | {'environment': None},
+            report(valid, valid),
+            report(valid | {'metadata': valid['metadata'] | {'name': 'not a package'}}),
+            report(valid | {'metadata': valid['metadata'] | {'requires_dist': {}}}),
+        ):
+            with self.subTest(data=data), patch.object(python, 'resolve', return_value=data):
+                graph = python.analyze(root, 'test')
+                self.assertEqual(coordinates(graph), {('pinned', '1')})
+                self.assertTrue(graph.errors)
+                self.assertEqual({s['package'] for s in graph.skipped}, {'pinned', 'floating'})
+
+    def test_unusable_metadata_edges_do_not_hide_verified_sibling_or_invent_versions(self):
+        root = self.file('requirements.txt', 'parent\n')
+        parent = item(
+            'parent',
+            deps=[
+                '!',
+                'conditional; os_name ~= "not-a-version"',
+                'unknown===unversioned',
+                'contradiction==1,!=1',
+                'verified',
+            ],
+        )
+        with patch.object(python, 'resolve', return_value=report(parent, item('verified'))):
+            graph = python.analyze(root, 'test')
+        self.assertEqual(coordinates(graph), {('parent', '1'), ('verified', '1')})
+        self.assertEqual(graph.edges['parent==1'], {'verified==1'})
+        self.assertCountEqual(
+            [s['package'] for s in graph.skipped],
+            ['parent', 'parent', 'unknown', 'contradiction'],
+        )
+
+    def test_constraint_extras_do_not_establish_a_pin(self):
+        root = self.file('requirements.txt', 'known==1\nfloating\n-c limits.txt\n')
+        constraint = self.file('limits.txt', 'floating[extra]==2\n')
+        with patch.object(python, 'resolve') as resolver:
+            graph = python.analyze(root, 'test')
+        resolver.assert_not_called()
+        self.assertEqual(coordinates(graph), {('known', '1')})
+        self.assertTrue(graph.errors)
+        self.assertIn(
+            (str(constraint), 1, 'floating'),
+            [(s['file'], s['line'], s['package']) for s in graph.skipped],
+        )
 
     def test_guard_failure_preserves_other_pins_not_the_ambiguous_name(self):
         root = self.file('requirements.txt', 'public==2\nambiguous==1\n')

@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from importlib import import_module
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from depwatcher.alerts import AlertStore
 from depwatcher.cli import main
@@ -30,22 +31,36 @@ class ScheduleScopeTests(unittest.TestCase):
             state_dir=root / 'state', launch_agents_dir=root / 'agents', executable=sys.executable
         )
         stack.enter_context(patch('depwatcher.scheduler.Schedule', return_value=self.schedule))
-        self.loaded = False
-        stack.enter_context(patch.object(self.schedule, '_ctl', side_effect=self.launchctl))
-        self.child = stack.enter_context(
-            patch(
-                'depwatcher.scheduler.subprocess.run',
-                side_effect=AssertionError('unexpected child'),
-            )
-        )
+        self.loaded = None  # (registered plist path, bytes read at bootstrap)
+        self.ctl = Mock(side_effect=self.launchctl)
+        self.child = Mock(side_effect=AssertionError('unexpected child'))
+
+        def run(args, **kwargs):
+            if args[0] == '/bin/launchctl':
+                return self.ctl(args)
+            return self.child(args, **kwargs)
+
+        stack.enter_context(patch('depwatcher.scheduler.subprocess.run', side_effect=run))
         self.alerts = AlertStore(root / 'alerts')
         stack.enter_context(patch('depwatcher.cli.AlertStore', return_value=self.alerts))
 
-    def launchctl(self, action, *args, **kwargs):
+    def launchctl(self, args):
+        action = args[1]
         if action == 'print':
-            return f'path = {self.schedule.plist}' if self.loaded else None
-        self.assertIn(action, ('bootstrap', 'bootout'))
-        self.loaded = action == 'bootstrap'
+            self.assertEqual(args[2:], [self.schedule.service])
+            if self.loaded is None:
+                return subprocess.CompletedProcess(args, 113, '', 'Could not find service')
+            return subprocess.CompletedProcess(args, 0, f'path = {self.loaded[0]}\n', '')
+        if action == 'bootout':
+            self.assertEqual(args[2:], [self.schedule.service])
+            self.assertIsNotNone(self.loaded)
+            self.loaded = None
+        else:
+            self.assertEqual(args[1:3], ['bootstrap', self.schedule.domain])
+            self.assertIsNone(self.loaded)
+            path = Path(args[3])
+            self.loaded = (path, path.read_bytes())
+        return subprocess.CompletedProcess(args, 0, '', '')
 
     def command(self, *args):
         out, err = io.StringIO(), io.StringIO()
@@ -87,6 +102,153 @@ class ScheduleScopeTests(unittest.TestCase):
         self.schedule.report.write_text('{"findings":[],"coverage":{"complete":true}}')
         self.alerts.record(self.home / 'another project', 1, True)
         return config
+
+    def test_unconfigured_schedule_cannot_enable_or_run(self):
+        code, text = self.command('status')
+        self.assertEqual(code, 0, text)
+        self.assertIn('No scan configured', text)
+        for action in ('enable', 'run'):
+            with self.subTest(action=action):
+                code, text = self.command(action)
+                self.assertEqual(code, 2, text)
+                self.assertIn('Configure the scan target', text)
+        self.assertIsNone(self.status()['last'])
+        self.assertFalse(self.schedule.report.exists())
+        self.assertIsNone(self.loaded)
+        self.child.assert_not_called()
+
+    def test_invalid_set_arguments_do_not_replace_project(self):
+        self.configure_project()
+        before = self.status()
+        for interval, target, reason in (
+            ('366d', self.project, '365d'),
+            ('1m', self.project / 'absent', 'not a file or directory'),
+        ):
+            with self.subTest(interval=interval, target=target):
+                code, text = self.command('set', '--every', interval, 'scan', str(target))
+                self.assertEqual(code, 2, text)
+                self.assertIn(reason, text)
+                self.assertEqual(self.status(), before)
+
+    def test_reconfigure_changes_loaded_interval_without_restarting_for_filters(self):
+        self.configure_project()
+        self.enable()
+        self.ctl.reset_mock()
+        self.enable()  # Already enabled.
+        code, text = self.command('set', '--every', '1h', 'scan', str(self.project), '--tree')
+        self.assertEqual(code, 0, text)
+        self.assertTrue(self.status()['config']['tree'])
+        self.assertTrue(all(call.args[0][1] == 'print' for call in self.ctl.call_args_list))
+
+        code, text = self.command('set', '--every', '2h', 'scan', str(self.project))
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.status()['config']['interval'], 7200)
+        path, contents = self.loaded
+        self.assertEqual(path.read_bytes(), contents)
+        self.assertEqual(plistlib.loads(contents)['StartInterval'], 7200)
+
+    def test_config_write_failure_restores_previous_loaded_agent(self):
+        self.configure_project()
+        self.enable()
+        before = self.status()
+        old_agent = self.loaded
+        replace = os.replace
+
+        def fail_config_write(src, dst):
+            if dst == self.schedule.config_path:
+                raise OSError('config write failed')
+            return replace(src, dst)
+
+        with patch.object(os, 'replace', side_effect=fail_config_write):
+            code, text = self.command('set', '--every', '2h', 'scan', str(self.project))
+        self.assertEqual(code, 2, text)
+        self.assertIn('config write failed', text)
+        self.assertEqual(self.status(), before)
+        self.assertEqual(self.loaded, old_agent)
+        self.assertEqual(self.schedule.plist.read_bytes(), old_agent[1])
+
+    def refuse_bootstrap(self, args):
+        if args[1] == 'bootstrap':
+            return subprocess.CompletedProcess(args, 5, '', 'bootstrap denied')
+        return self.launchctl(args)
+
+    def test_failed_reconfigure_of_unloaded_agent_restores_plist_without_loading(self):
+        self.configure_project()
+        self.enable()
+        self.loaded = None  # e.g. booted out outside DepWatcher
+        old_plist = self.schedule.plist.read_bytes()
+        before = self.status()
+        code, text = self.command('status')
+        self.assertEqual(code, 0, text)
+        self.assertIn('not loaded', text)
+        self.ctl.side_effect = self.refuse_bootstrap
+        code, text = self.command('set', '--every', '2h', 'scan', str(self.project))
+        self.assertEqual(code, 2, text)
+        self.assertIn('bootstrap denied', text)
+        self.assertEqual(self.schedule.plist.read_bytes(), old_plist)
+        self.assertEqual(self.status(), before)
+
+    def test_failed_first_enable_does_not_leave_an_enabled_plist(self):
+        self.configure_project()
+        before = self.status()
+        self.schedule.exe = str(self.project / 'missing-executable')
+        code, text = self.command('enable')
+        self.assertEqual(code, 2, text)
+        self.assertIn('Cannot execute', text)
+        self.assertEqual(self.status(), before)
+
+        self.schedule.exe = sys.executable
+        self.ctl.side_effect = self.refuse_bootstrap
+        code, text = self.command('enable')
+        self.assertEqual(code, 2, text)
+        self.assertIn('bootstrap denied', text)
+        self.assertEqual(self.status(), before)
+
+    def test_foreign_registration_or_unmanaged_plist_cannot_be_disabled(self):
+        self.configure_project()
+        self.enable()
+        managed = self.schedule.plist.read_bytes()
+        other = self.project / 'other.plist'
+        other.write_bytes(plistlib.dumps({'Label': self.schedule.label}))
+        self.loaded = (other, other.read_bytes())
+        code, text = self.command('disable')
+        self.assertEqual(code, 2, text)
+        self.assertIn('label already in use', text)
+        self.assertEqual(self.loaded, (other, other.read_bytes()))
+        self.assertEqual(self.schedule.plist.read_bytes(), managed)
+
+        self.loaded = None
+        self.schedule.plist.write_bytes(other.read_bytes())
+        code, text = self.command('disable')
+        self.assertEqual(code, 2, text)
+        self.assertIn('unmanaged LaunchAgent', text)
+        self.assertEqual(self.schedule.plist.read_bytes(), other.read_bytes())
+
+    def test_loaded_agent_with_missing_plist_requires_disable_before_enable(self):
+        self.configure_project()
+        self.enable()
+        active = self.loaded
+        self.schedule.plist.unlink()
+        code, text = self.command('enable')
+        self.assertEqual(code, 2, text)
+        self.assertIn('disable it first', text)
+        self.assertEqual(self.loaded, active)
+        self.assertFalse(self.schedule.plist.exists())
+        self.assertEqual(self.command('disable')[0], 0)
+        self.assertIsNone(self.loaded)
+        self.enable()
+
+    def test_unavailable_launchctl_does_not_report_a_disabled_schedule(self):
+        for response, reason in (
+            (subprocess.TimeoutExpired('launchctl', 15), 'timed out'),
+            (subprocess.CompletedProcess([], 5, 'access denied', ''), 'access denied'),
+        ):
+            with self.subTest(reason=reason):
+                self.ctl.side_effect = [response]
+                code, text = self.command('status', '--format', 'json')
+                self.assertEqual(code, 2, text)
+                self.assertIn(reason, text)
+                self.assertNotIn('"enabled"', text)
 
     def test_set_rejects_implicit_explicit_and_aliased_home_before_replacement(self):
         self.configure_project()
@@ -237,6 +399,9 @@ class ScheduleScopeTests(unittest.TestCase):
             self.assertEqual(code, expected, text)
         status = self.status()
         self.assertEqual(status['config'], before['config'])
+        code, text = self.command('status')
+        self.assertEqual(code, 0, text)
+        self.assertIn('incomplete' if unreadable else 'known malware', text)
         self.assertEqual(status['config']['interval'], 3600)
         report = json.loads(Path(status['report_path']).read_bytes())
         self.assertEqual(report['coverage']['complete'], not unreadable)
