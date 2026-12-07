@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Resolve a reviewed, signed upstream candidate from trusted master."""
+
+import re
+import runpy
+import sys
+from pathlib import Path
+
+mission = runpy.run_path(str(Path(__file__).with_name('mission-merge')))
+REPO = mission['REPO']
+QUERY = """query($url: URI!) { resource(url: $url) { ... on PullRequest {
+  state isDraft baseRefName headRefName headRefOid headRepository { nameWithOwner }
+  reviewDecision reviews(last: 100) { pageInfo { hasPreviousPage }
+    nodes { author { login } state commit { oid } body } }
+} } }"""
+
+
+def checked_branch(pr, sha, api):
+    if not re.fullmatch('[1-9][0-9]*', pr) or not re.fullmatch('[0-9a-f]{40}', sha):
+        raise ValueError('Expected a PR number and a full lowercase SHA')
+    url = f'https://github.com/{REPO}/pull/{pr}'
+    response = api('graphql', '-f', f'query={QUERY}', '-f', f'url={url}')
+    if response.get('errors'):
+        raise ValueError('Incomplete GitHub response')
+    candidate = response['data']['resource']
+    if not (
+        candidate['state'] == 'OPEN'
+        and candidate['isDraft'] is False
+        and candidate['baseRefName'] == 'master'
+        and candidate['headRefOid'] == sha
+        and candidate['headRepository']['nameWithOwner'] == REPO
+        and candidate['reviewDecision'] in (None, 'APPROVED')
+        and re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9._/-]*', candidate['headRefName'])
+    ):
+        raise ValueError('Not the requested open upstream PR head')
+    commit = api(f'repos/{REPO}/commits/{sha}')
+    if commit['sha'] != sha or commit['commit']['verification']['verified'] is not True:
+        raise ValueError('Unsigned or stale head')
+    reviews = candidate['reviews']
+    for review in reviews['nodes']:
+        # The trusted launcher runs as the owner; Actions authenticates as a bot.
+        review['viewerDidAuthor'] = (review['author'] or {}).get('login') == REPO.split('/')[0]
+    mission['check_reviewer'](reviews, sha)
+    return candidate['headRefName']
+
+
+if __name__ == '__main__':
+    print(checked_branch(*sys.argv[1:], mission['api']))

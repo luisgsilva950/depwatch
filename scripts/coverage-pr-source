@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Export only regular package blobs, never candidate config, hooks or tests."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+
+def export(sha, target):
+    actual = subprocess.check_output(['git', 'rev-parse', 'FETCH_HEAD'], text=True).strip()
+    if actual != sha or (target / 'src').exists():
+        raise ValueError('Wrong commit or nonempty source destination')
+    entries = subprocess.check_output(['git', 'ls-tree', '-rz', sha, 'src/depwatcher'])
+    for entry in entries.split(b'\0'):
+        if not entry:
+            continue
+        header, path = entry.split(b'\t', 1)
+        mode, kind, oid = header.split()
+        if kind != b'blob' or mode not in (b'100644', b'100755'):
+            raise ValueError('Unexpected non-regular package entry')
+        dest = target / path.decode()
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open('xb') as stream:
+            subprocess.run(['git', 'cat-file', 'blob', oid], stdout=stream, check=True)
+
+
+if __name__ == '__main__':
+    export(sys.argv[1], Path(sys.argv[2]))
