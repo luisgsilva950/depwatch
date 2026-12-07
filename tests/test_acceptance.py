@@ -190,6 +190,57 @@ class ScanAcceptance(unittest.TestCase):
         self.assertNotIn(str(self.root), text)
         self.assertNotIn('platform_version=', text)
 
+    def test_npm_public_https_default_port(self):
+        directory = self.root / 'ports'
+        directory.mkdir()
+        lock = directory / 'package-lock.json'
+        location = 'node_modules/demo-leaf'
+        query = {'package': {'ecosystem': 'npm', 'name': 'demo-leaf'}, 'version': '2.0.0'}
+        second = dict(query, page_token='p2')
+
+        def batch(queries):
+            if queries == [query]:
+                return {'results': [{'next_page_token': 'p2'}]}
+            self.assertEqual(queries, [second])
+            return {'results': [{'vulns': [{'id': 'MAL-2099-901'}]}]}
+
+        for port in (443, 8443):
+            with self.subTest(port=port):
+                packages = {
+                    '': {'dependencies': {'demo-leaf': '2.0.0'}},
+                    location: {
+                        'version': '2.0.0',
+                        'resolved': f'https://registry.npmjs.org:{port}/demo-leaf/-/demo-leaf-2.0.0.tgz',
+                    },
+                }
+                lock.write_text(json.dumps({'lockfileVersion': 3, 'packages': packages}), 'utf-8')
+                store = AlertStore(self.root.parent / f'alerts-{port}')
+                with (
+                    patch('depwatcher.cli.AlertStore', return_value=store),
+                    patch('depwatcher.osv.request_batch', side_effect=batch) as request,
+                ):
+                    code, report = self.scan(directory)
+
+                public = port == 443
+                self.assertEqual(code, 1 if public else 2, report)
+                self.assertEqual(report['coverage']['complete'], public)
+                self.assertEqual(report['coverage']['unique_queries'], int(public))
+                self.assertEqual(report['coverage']['successful_queries'], int(public))
+                self.assertEqual(
+                    [call.args[0] for call in request.call_args_list],
+                    [[query], [second]] if public else [],
+                )
+                self.assertEqual([n['malware'] for n in store.pending()], [1] if public else [])
+                if public:
+                    (hit,) = report['findings']
+                    self.assertEqual(hit['id'], 'MAL-2099-901')
+                    self.assertEqual((hit['ecosystem'], hit['package'], hit['version']), JS_LEAF)
+                    self.assertEqual(hit['project'], lock.name)
+                    self.assertEqual(hit['occurrence'], location)
+                    self.assertEqual(hit['path'], [lock.name, 'demo-leaf'])
+                else:
+                    self.assertEqual(report['findings'], [])
+
     def test_private_registry_is_reported_but_never_queried(self):
         path = self.root / FRONTEND
         lock = json.loads(path.read_text(encoding='utf-8'))
