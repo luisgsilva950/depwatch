@@ -190,6 +190,59 @@ class ScanAcceptance(unittest.TestCase):
         self.assertNotIn(str(self.root), text)
         self.assertNotIn('platform_version=', text)
 
+    def test_pinned_archive_suffix_name(self):
+        directory = self.root / 'archive-name'
+        directory.mkdir()
+        manifest = directory / 'requirements.txt'
+        coord = ('PyPI', 'demo-zip', '1.2.0')
+        pin = 'demo-zip==1.2.0'
+        query = {'package': {'ecosystem': 'PyPI', 'name': 'demo-zip'}, 'version': '1.2.0'}
+
+        def resolve(requirements, *args, **kwargs):
+            self.assertEqual(requirements, [pin])
+            return {
+                'version': '1',
+                'pip_version': '24.3',
+                'environment': default_environment(),
+                'install': [pip_item(coord, True, [])],
+            }
+
+        def batch(queries):
+            self.assertEqual(queries, [query])
+            return {'results': [{'vulns': [{'id': 'MAL-2099-201'}]}]}
+
+        self.resolve.side_effect = resolve
+        for line in ('demo.zip==1.2.0', './demo.zip'):
+            manifest.write_text(line + '\n', encoding='utf-8')
+            public = line == 'demo.zip==1.2.0'
+            for targets in ((), (manifest.name,)):
+                store = AlertStore(self.root.parent / f'alerts-{public}-{bool(targets)}')
+                self.resolve.reset_mock()
+                with (
+                    self.subTest(line=line, targets=targets),
+                    patch('depwatcher.cli.AlertStore', return_value=store),
+                    patch('depwatcher.osv.request_batch', side_effect=batch) as request,
+                ):
+                    code, report = self.scan(directory, *targets)
+                    self.assertEqual(code, 1 if public else 2, report)
+                    self.assertEqual(report['coverage']['complete'], public)
+                    self.assertEqual(report['coverage']['unique_queries'], int(public))
+                    self.assertEqual(report['coverage']['successful_queries'], int(public))
+                    self.assertEqual([n['malware'] for n in store.pending()], [1] if public else [])
+                    if public:
+                        self.resolve.assert_called_once()
+                        request.assert_called_once_with([query])
+                        (hit,) = report['findings']
+                        self.assertEqual(hit['id'], 'MAL-2099-201')
+                        self.assertEqual((hit['ecosystem'], hit['package'], hit['version']), coord)
+                        self.assertEqual(hit['project'], manifest.name)
+                        self.assertEqual(hit['occurrence'], pin)
+                        self.assertEqual(hit['path'], [manifest.name, pin])
+                    else:
+                        self.resolve.assert_not_called()
+                        request.assert_not_called()
+                        self.assertEqual(report['findings'], [])
+
     def test_npm_public_https_default_port(self):
         directory = self.root / 'ports'
         directory.mkdir()
