@@ -25,6 +25,8 @@ Use for “why is coverage low?”, a Codecov change, or choosing what to test n
 
 For a maintainer-authorized combined measurement, dispatch `gh workflow run native-coverage.yml --ref master`. This workflow does not run on pushes or PRs. Download `combined-coverage-<full SHA>` from that run; the JSON lists exact missing lines and arcs. A failing threshold still leaves the combined report when all three test jobs succeeded. A failed native test or missing runner is a failed measurement, not a zero-coverage or clean result.
 
+If an open upstream PR needs macOS evidence for its patch check, wait for a signed head and the owner's exact-head project reviewer PASS. From the trusted workflow on `master`, dispatch `gh workflow run reviewed-pr-coverage.yml --ref master -f pr=NUMBER -f sha=FULL_HEAD_SHA`. This adds a macOS measurement to that PR only; it does not establish combined project coverage. A changed head needs a new review and dispatch.
+
 ## Turn missing outcomes into work
 
 Read each candidate's code, public caller and nearest tests. A red line proves it was not measured in this run, **not** that the product is broken. Group arcs that a single user scenario should exercise. Prioritize missed malware warnings, false clean results, partial OSV evidence and lost alerts before parser edge cases or cosmetic progress output. Separate native-only paths from logic testable portably. Identify an actual OS/GUI requirement rather than faking its success on Ubuntu. Classify each candidate as **actionable**, **needs platform evidence** or **needs investigation**; do not add exclusions for the last category.

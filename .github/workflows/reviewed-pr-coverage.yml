@@ -1,0 +1,100 @@
+name: Reviewed PR macOS coverage
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Open upstream pull request number
+        type: string
+        required: true
+      sha:
+        description: Full signed and independently reviewed head SHA
+        type: string
+        required: true
+permissions: {}
+
+jobs:
+  authorize:
+    if: github.repository == 'luisgsilva950/depwatcher' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.sha }}
+        run: bash scripts/coverage-pr-head "$PR" "$SHA"
+
+  measure:
+    needs: authorize
+    runs-on: macos-latest
+    timeout-minutes: 15
+    # No repository token permissions, Codecov token, or persisted git credentials.
+    steps:
+      - name: Fetch the public reviewed commit anonymously
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          git init -q
+          git fetch -q --no-tags --depth=1 https://github.com/luisgsilva950/depwatcher.git "$SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: '0.13.0'
+          python-version: '3.14'
+          enable-cache: false
+      - name: Run the actual native suite
+        env:
+          DEPWATCH_TEST_MENUBAR: '1'
+          DEPWATCH_TEST_LAUNCHD: '1'
+        run: |
+          test "$(stat -f %Su /dev/console)" = "$(id -un)"
+          launchctl print "gui/$(id -u)" >/dev/null
+          uv sync --locked
+          uv run --locked coverage run -m unittest discover -v -s tests
+          uv run --locked coverage xml -o "$RUNNER_TEMP/coverage.xml"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reviewed-macos-${{ inputs.sha }}
+          path: ${{ runner.temp }}/coverage.xml
+          if-no-files-found: error
+
+  publish:
+    needs: measure
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: reviewed-macos-${{ inputs.sha }}
+          path: ${{ runner.temp }}/reviewed-macos
+      - name: Recheck head and receipt before publishing
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          branch=$(bash scripts/coverage-pr-head "$PR" "$SHA")
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
+        with:
+          files: ${{ runner.temp }}/reviewed-macos/coverage.xml
+          disable_search: true
+          plugins: noop
+          fail_ci_if_error: true
+          override_commit: ${{ inputs.sha }}
+          override_pr: ${{ inputs.pr }}
+          override_branch: ${{ steps.head.outputs.branch }}
+          token: ${{ secrets.CODECOV_TOKEN }}

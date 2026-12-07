@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Print the reviewed branch only. Run from the trusted default-branch checkout.
+set -euo pipefail
+repo=luisgsilva950/depwatcher
+pr=${1:?expected pull request number}
+sha=${2:?expected full commit SHA}
+if ! [[ $pr =~ ^[1-9][0-9]*$ ]] || ! [[ $sha =~ ^[0-9a-f]{40}$ ]]; then
+    echo 'Expected a positive PR number and a full lowercase commit SHA.' >&2
+    exit 2
+fi
+branch=$(gh api "repos/$repo/pulls/$pr" | jq -er --arg sha "$sha" --arg repo "$repo" '
+  select(.state == "open" and .draft == false and .base.ref == "master" and
+         .base.repo.full_name == $repo and .head.repo.full_name == $repo and .head.sha == $sha) |
+  .head.ref | select(test("^[A-Za-z0-9][A-Za-z0-9._/-]*$"))')
+gh api "repos/$repo/commits/$sha" | jq -e --arg sha "$sha" '.sha == $sha and .commit.verification.verified == true' >/dev/null
+gh api --paginate --slurp "repos/$repo/pulls/$pr/reviews?per_page=100" | jq -e --arg sha "$sha" '
+  [ .[][] | select(.commit_id == $sha) ] as $reviews |
+  "<!-- omp-pr-review:\($sha) -->" as $marker |
+  [ $reviews[] | select(.user.login == "luisgsilva950" and .state == "COMMENTED" and (.body | contains($marker))) | .body ] as $receipts |
+  all($reviews[]; .state != "CHANGES_REQUESTED") and ($receipts | length == 1) and
+  ($receipts[0] | rtrimstr("\n") | endswith($marker + "\n<!-- depwatcher-verdict:PASS -->"))' >/dev/null
+printf '%s\n' "$branch"
