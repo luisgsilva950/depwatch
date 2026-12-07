@@ -18,15 +18,23 @@ class ScheduleTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
-        self.Schedule = import_module('depwatcher.scheduler').Schedule
-        self.schedule = self.Schedule(
-            state_dir=self.root / 'state', launch_agents_dir=self.root / 'agents'
-        )
-        self.config = dict(path=str(self.root), interval=3600, types=[], severities=[], tree=False)
-        home = patch.dict(os.environ, HOME=str(self.root))
+        base = Path(tmp.name)
+        self.root = base / 'project'
+        self.root.mkdir()
+        home_dir = base / 'home'
+        home_dir.mkdir()
+        home = patch.dict(os.environ, HOME=str(home_dir))
         home.start()
         self.addCleanup(home.stop)
+        self.Schedule = import_module('depwatcher.scheduler').Schedule
+        self.schedule = self.Schedule(state_dir=base / 'state', launch_agents_dir=base / 'agents')
+        self.config = dict(path=str(self.root), interval=3600, types=[], severities=[], tree=False)
+
+    def test_cannot_schedule_a_directory_containing_home(self):
+        self.schedule.configure(self.config)
+        with self.assertRaisesRegex(ValueError, 'project|manifest'):
+            self.schedule.configure({**self.config, 'path': str(self.root.parent)})
+        self.assertEqual(json.loads(self.schedule.config_path.read_bytes()), self.config)
 
     def test_cli_set_is_disabled_absolute_and_no_shell(self):
         target = self.root / 'project $(echo not-a-command)'
@@ -106,6 +114,35 @@ class ScheduleTests(unittest.TestCase):
 
         with patch('depwatcher.scheduler.subprocess.run', side_effect=scan):
             self.assertEqual(self.schedule.run(), code)
+
+    def test_denied_target_identity_records_incomplete_without_starting_scan(self):
+        self.schedule.configure(self.config)
+        self.scan_report(0, [])
+        report = self.schedule.report.read_bytes()
+        history = self.history()
+        target = self.root.resolve()
+        stat = Path.stat
+
+        def deny_target(path, *args, **kwargs):
+            if path == target:
+                raise PermissionError('synthetic access denial')
+            return stat(path, *args, **kwargs)
+
+        diagnostic = io.StringIO()
+        with (
+            patch.object(Path, 'stat', deny_target),
+            patch('depwatcher.scheduler.subprocess.run') as child,
+            redirect_stderr(diagnostic),
+        ):
+            self.assertEqual(self.schedule.run(), 2)
+            child.assert_not_called()
+        self.assertRegex(diagnostic.getvalue().lower(), 'access|permission')
+        with patch.object(self.schedule, '_loaded', return_value=False):
+            status = self.schedule.status()
+        self.assertEqual(status['last']['code'], 2)
+        self.assertRegex(status['last']['reason'].lower(), 'project|manifest')
+        self.assertEqual(status['history'], history)
+        self.assertEqual(self.schedule.report.read_bytes(), report)
 
     def history(self):
         with patch.object(self.schedule, '_loaded', return_value=False):
