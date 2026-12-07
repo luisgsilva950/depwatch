@@ -15,6 +15,8 @@ Read the skill that matches the change:
 - Scan inputs, OSV lookups, filters, and exit codes: [Scanner contracts](.agents/skills/depwatch-scanner/SKILL.md).
 - CLI output, menu bar, security news, and README media: [User interfaces](.agents/skills/depwatch-surfaces/SKILL.md).
 - Tests, CI, coverage, and platform support: [Verification](.agents/skills/depwatch-verification/SKILL.md).
+- Audit test coverage and prioritize missed behaviors: [Coverage audit](.agents/skills/depwatch-coverage-audit/SKILL.md). Use this before assigning gaps or reviewing coverage claims.
+- Turn a measured gap into a regression test: [Coverage tests](.agents/skills/depwatch-coverage-tests/SKILL.md). Supply the audit row when assigning the work.
 - Versions, tags, PyPI, and Homebrew: [Releases](.agents/skills/depwatch-release/SKILL.md).
 
 Before opening an issue, check open and closed issues for overlap. An issue defines intended behavior, not shipped functionality. When claiming support, identify the version, platform, and check that demonstrated it.
