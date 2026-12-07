@@ -32,7 +32,7 @@ Replace the fixture path with your project directory or a single manifest. To in
 
 ## Support and limits
 
-The scanner on `master` supports Python requirements files, Pipenv, Poetry and uv; npm and pnpm; and Ruby Bundler. CI exercises the CLI on Linux and macOS. The [user guide](docs/user-guide.md#what-gets-checked) lists supported lockfile versions, how dependency paths are reconstructed and where coverage can be incomplete.
+The scanner on `master` supports Python requirements files, Pipenv, Poetry and uv; npm and pnpm; Ruby Bundler; and NuGet SPDX 2.3 inventories with exported restore metadata. CI exercises the CLI on Linux and macOS. The [user guide](docs/user-guide.md#what-gets-checked) lists supported inputs, how dependency paths are reconstructed and where coverage can be incomplete.
 
 Homebrew installs the released wheel pinned in the [formula](Formula/depwatcher.rb), not `master`. Check your installed version against its [release notes](https://github.com/luisgsilva950/depwatcher/releases). [Yarn](https://github.com/luisgsilva950/depwatcher/issues/12), [native Windows support](https://github.com/luisgsilva950/depwatcher/issues/17) and [PyPI distribution](https://github.com/luisgsilva950/depwatcher/issues/6) are planned, not advertised as available.
 

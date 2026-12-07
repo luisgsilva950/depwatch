@@ -1,0 +1,73 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "Synthetic NuGet inventory",
+  "documentNamespace": "https://example.invalid/spdx/demo-401",
+  "creationInfo": {
+    "created": "2026-01-01T00:00:00Z",
+    "creators": [
+      "Tool: synthetic-fixture"
+    ]
+  },
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-parent",
+      "name": "demo.parent",
+      "versionInfo": "1.0.0",
+      "filesAnalyzed": false,
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/demo.parent/1.0.0/demo.parent.1.0.0.nupkg",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:nuget/demo.parent@1.0.0"
+        }
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "73f908dd0cbbd26e7c01f0f0a9f438726c6e08efef8c5e5569e9adab09d21d82fd7465504d7c21487898e34501031a2a902712f80a983a202ef82c0b36b25c4c"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-leaf",
+      "name": "demo.leaf",
+      "versionInfo": "2.0.0",
+      "filesAnalyzed": false,
+      "downloadLocation": "https://api.nuget.org/v3-flatcontainer/demo.leaf/2.0.0/demo.leaf.2.0.0.nupkg",
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:nuget/demo.leaf@2.0.0"
+        }
+      ],
+      "checksums": [
+        {
+          "algorithm": "SHA512",
+          "checksumValue": "ef4ced1c035b4f59983f45868a95b3f6cc7cc97af0d1104f6843f7c7fd0ecd41c0d3f8fb337dc7e988e504dfd86dad22c5fd81afd2f6f00c6b8b77dd11731853"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-parent"
+    },
+    {
+      "spdxElementId": "SPDXRef-parent",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-leaf"
+    }
+  ]
+}
