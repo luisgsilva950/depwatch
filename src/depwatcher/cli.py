@@ -58,7 +58,7 @@ def _parser():
         nargs='?',
         default='.',
         metavar='PATH',
-        help='📁  Manifest, NuGet SPDX 2.3 inventory (*.spdx.json) or directory (default: current directory).',
+        help='📁  Manifest, inventory (*.spdx.json or coursier-report.json) or directory (default: current directory).',
     )
     s.add_argument(
         '--tree', action='store_true', help='🌳  Show the dependency tree for each project.'

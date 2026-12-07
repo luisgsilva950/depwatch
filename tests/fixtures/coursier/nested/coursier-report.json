@@ -1,0 +1,22 @@
+{
+  "conflict_resolution": {},
+  "dependencies": [
+    {
+      "coord": "org.example:demo-parent:1.0.0",
+      "file": "/synthetic/cache/https/repo1.maven.org/maven2/org/example/demo-parent/1.0.0/demo-parent-1.0.0.jar",
+      "url": "https://repo1.maven.org/maven2/org/example/demo-parent/1.0.0/demo-parent-1.0.0.jar",
+      "directDependencies": ["org.example:demo-leaf:2.0.0"],
+      "dependencies": ["org.example:demo-leaf:2.0.0"],
+      "exclusions": []
+    },
+    {
+      "coord": "org.example:demo-leaf:2.0.0",
+      "file": "/synthetic/cache/https/repo.maven.apache.org/maven2/org/example/demo-leaf/2.0.0/demo-leaf-2.0.0.jar",
+      "url": "https://repo.maven.apache.org/maven2/org/example/demo-leaf/2.0.0/demo-leaf-2.0.0.jar",
+      "directDependencies": [],
+      "dependencies": [],
+      "exclusions": []
+    }
+  ],
+  "version": "0.1.0"
+}

@@ -127,7 +127,7 @@ def scan(target: Path, tree=False):
         errors.append(
             {
                 'project': None,
-                'message': f'⚠️  {why}: {target}. Expected requirements*.txt, package-lock.json, Pipfile.lock, Gemfile.lock, poetry.lock, uv.lock, pnpm-lock.yaml or *.spdx.json.',
+                'message': f'⚠️  {why}: {target}. Expected requirements*.txt, package-lock.json, Pipfile.lock, Gemfile.lock, poetry.lock, uv.lock, pnpm-lock.yaml, *.spdx.json or coursier-report.json.',
             }
         )
 
