@@ -52,7 +52,7 @@ Use `depwatcher scan --format json > report.json` for CI: the report goes to std
 
 Start the menu with `depwatcher menubar --background`. Click the shield-and-eye icon, choose **Choose a project…**, then **Run scan now**. Recurring scans stay off until enabled in **Settings…**.
 
-**Scan summary.** The latest scan of this demo project found two malware occurrences. **Review pending alerts…** opens the findings; the chart distinguishes a clean zero from an incomplete scan or a failed run.
+**Scan summary.** The latest scan of this demo project found two malware occurrences. **Review pending alerts…** shows the count for each affected target. For individual findings, choose **History → Open latest report** when a report is available.
 
 <img src="docs/images/menubar-summary.png" width="360" alt="DepWatcher menu: two malware occurrences, pending alerts and a five-run chart with clean, incomplete and failed runs">
 
