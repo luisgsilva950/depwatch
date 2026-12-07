@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sqlite3
+from concurrent.futures import Future
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -11,8 +12,7 @@ from functools import cache
 from http.client import HTTPException
 from itertools import islice
 from pathlib import Path
-from socket import SHUT_RDWR
-from threading import Timer
+from threading import Lock, Thread
 from time import monotonic, time
 from urllib.error import HTTPError
 from urllib.parse import quote
@@ -22,6 +22,9 @@ _NPM = re.compile(r'(?:@[A-Za-z0-9~-][A-Za-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9.
 _PIP = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?')
 _MAX_BYTES = 256 * 1024
 _REQUESTS_PER_PROVIDER = 12
+_PROVIDER_SECONDS = 4
+_workers = {}
+_workers_lock = Lock()
 
 
 def _today():
@@ -103,13 +106,6 @@ def _remaining(deadline):
     return left
 
 
-def _interrupt(sock):
-    try:
-        sock.shutdown(SHUT_RDWR)
-    except OSError:
-        pass  # The response may have closed concurrently at EOF.
-
-
 class _ProviderStatus(HTTPErrorProcessor):
     def https_response(self, request, response):
         # Canonical provider URLs never need a redirect. urllib's default
@@ -128,24 +124,49 @@ def _opener():
 
 def _fetch(url, deadline):
     request = Request(url, headers={'Accept': 'application/json', 'User-Agent': 'depwatcher'})
-    with _opener().open(request, timeout=min(2, _remaining(deadline))) as response:
-        # HTTPResponse has no cancellation API. Interrupt the underlying socket
-        # even if a single read1 is still waiting for chunk framing or trailers.
-        timer = Timer(_remaining(deadline), _interrupt, (response.fp.raw._sock,))
-        timer.start()
-        try:
-            raw = bytearray()
-            while True:
-                part = response.read1(min(64 * 1024, _MAX_BYTES + 1 - len(raw)))
-                _remaining(deadline)
-                if not part:
-                    break
-                raw.extend(part)
-                if len(raw) > _MAX_BYTES:
-                    raise ValueError('oversized download metrics response')
-        finally:
-            timer.cancel()
+    try:
+        response = _opener().open(request, timeout=min(2, _remaining(deadline)))
+    except HTTPError as exc:
+        exc.close()  # Also close errors arriving after the caller's deadline.
+        raise
+    with response:
+        raw = bytearray()
+        while True:
+            _remaining(deadline)
+            part = response.read1(min(64 * 1024, _MAX_BYTES + 1 - len(raw)))
+            if not part:
+                break
+            raw.extend(part)
+            if len(raw) > _MAX_BYTES:
+                raise ValueError('oversized download metrics response')
     return json.loads(raw)
+
+
+def _bounded_fetch(eco, url, deadline):
+    # DNS, TLS and HTTP headers can block before a response object exists.
+    # A stranded call owns its provider's only slot but cannot hold up exit,
+    # other providers, or later refreshes. Only the caller publishes results.
+    outcome = Future()
+
+    def run():
+        try:
+            outcome.set_result(_fetch(url, deadline))
+        except BaseException as exc:
+            outcome.set_exception(exc)
+
+    with _workers_lock:
+        previous = _workers.get(eco)
+        if previous is not None and previous.is_alive():
+            raise TimeoutError('download provider already busy')
+        _remaining(deadline)
+        worker = Thread(target=run, daemon=True)
+        worker.start()
+        _workers[eco] = worker
+    worker.join(max(0, deadline - monotonic()))
+    if worker.is_alive():
+        raise TimeoutError('download metrics deadline expired')
+    _remaining(deadline)
+    return outcome.result()
 
 
 def _retry_at(value):
@@ -212,14 +233,12 @@ def monthly_downloads(packages: set[tuple[str, str]]) -> dict[tuple[str, str], i
     for eco in ('npm', 'pip'):
         if eco in blocked:
             continue
-        deadline = monotonic() + 4
+        deadline = monotonic() + _PROVIDER_SECONDS
         batches = _requests(eco, (n for e, n in missing if e == eco))
         for names, url in islice(batches, _REQUESTS_PER_PROVIDER):
-            # _fetch shares one absolute deadline across every request to this provider.
             try:
-                data = _fetch(url, deadline)
+                data = _bounded_fetch(eco, url, deadline)
             except HTTPError as exc:
-                exc.close()
                 if exc.code == 404:
                     continue
                 if exc.code == 429 or (exc.code == 503 and exc.headers.get('Retry-After')):

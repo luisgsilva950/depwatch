@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from datetime import date, timedelta, timezone
+from threading import Event, current_thread
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.parse import unquote
@@ -25,7 +26,6 @@ def pypi(name):
 
 
 class Body(io.BytesIO):
-    fp = Mock()
     code = 200
     msg = 'OK'
 
@@ -113,6 +113,43 @@ class DownloadCounts(unittest.TestCase):
         self.assertLess(now, 5)
         self.assertIn('trickle (npm) · downloads unavailable', digest.other)
         self.assertIn('timely (pip) · 435 downloads', digest.other)
+
+    def test_pending_headers_do_not_block_other_provider_or_accumulate_workers(self):
+        release = Event()
+        stalled = []
+        late = response(npm('pending', 2_000_000))
+
+        def transport(request, timeout):
+            if request.full_url.startswith('https://pypistats.org/'):
+                return response(pypi('healthy'))
+            if release.is_set():
+                return response(npm('pending', 7))
+            stalled.append(current_thread())
+            if not release.wait(2):
+                raise AssertionError('digest waited for headers instead of returning')
+            return late
+
+        self.http.side_effect = transport
+        keys = (('npm', 'pending'), ('pip', 'healthy'))
+        try:
+            with patch.object(downloads, '_PROVIDER_SECONDS', 0.2):
+                for _ in range(3):
+                    digest = digest_for(*keys)
+                    self.assertIn('pending (npm) · downloads unavailable', digest.other)
+                    self.assertIn('healthy (pip) · 435 downloads', digest.other)
+            self.assertEqual(len(stalled), 1)
+            self.assertTrue(stalled[0].daemon)
+            self.assertTrue(stalled[0].is_alive())
+            self.assertEqual(self.http.call_count, 2)
+        finally:
+            release.set()
+            for worker in stalled:
+                worker.join(2)
+        self.assertTrue(late.closed)
+        recovered = digest_for(*keys)
+        self.assertIn('pending (npm) · 7 downloads', recovered.other)
+        self.assertNotIn('pending', recovered.highlights)
+        self.assertEqual(self.http.call_count, 3)
 
     def test_redirect_is_closed_without_a_body_read_or_followup_request(self):
         class Redirect(Body):
