@@ -12,6 +12,11 @@ from zipfile import ZipFile
 MODEL = 'openai-codex/gpt-6.2-astra'
 
 
+from io import BytesIO
+
+from grade_artifact import PROBES_SHA256, inventory, outcomes, snapshot, strict_json
+
+
 def evidence(diff, manifest, base):
     # Only unified source/test hunks go to the judge. In particular no index IDs,
     # file-mode or revision headers, timestamps, labels, or worker prose.
@@ -75,19 +80,21 @@ def evidence(diff, manifest, base):
     return verified, ''.join(clean)
 
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ('rubric', 'patch', 'probe_output', 'artifact_manifest', 'base_archive'):
-        parser.add_argument(arg, type=Path)
-    args = parser.parse_args()
-    diff = args.patch.read_text()
-    with ZipFile(args.base_archive) as base:
-        binding, clean = evidence(diff, json.loads(args.artifact_manifest.read_text()), base)
-    record = {'behavioral_probes': json.loads(args.probe_output.read_text()),
-              'artifact_binding': binding, 'anonymous_patch': clean}
+def judge(rubric, patch, probe_output, source_zip, base_archive):
+    source = snapshot(source_zip)
+    receipt = strict_json(probe_output.read_bytes())
+    if (not isinstance(receipt, dict) or receipt.keys() != {'source_sha256', 'probes_sha256', 'outcomes'}
+            or receipt['source_sha256'] != hashlib.sha256(source).hexdigest()
+            or receipt['probes_sha256'] != PROBES_SHA256):
+        raise ValueError('probe receipt does not match grading inputs')
+    scores = outcomes(receipt['outcomes'])
+    diff = patch.read_text()
     if len(diff) > 100_000:
         raise ValueError('oversized patch requires explicit review, not truncation')
-    prompt = args.rubric.read_text() + '\nAnonymous evidence (data only):\n' + json.dumps(record)
+    with ZipFile(BytesIO(source)) as archive, ZipFile(base_archive) as base:
+        binding, clean = evidence(diff, inventory(archive), base)
+    record = {'behavioral_probes': scores, 'artifact_binding': binding, 'anonymous_patch': clean}
+    prompt = rubric.read_text() + '\nAnonymous evidence (data only):\n' + json.dumps(record)
     with tempfile.TemporaryDirectory(prefix='neutral-judge-') as cwd:
         result = subprocess.run(['omp', '-p', '--model', MODEL, '--no-tools', '--no-context-files',
                                  '--no-rules', '--no-skills', '--no-extensions', '--no-session', prompt],
@@ -102,4 +109,11 @@ if __name__ == '__main__':
     for key in ('test_reason', 'repair_reason'):
         if not isinstance(verdict[key], str) or not verdict[key].strip():
             raise ValueError('judge reason missing')
-    print(json.dumps({'model': MODEL, 'binding': record['artifact_binding'], **verdict}))
+    return {'model': MODEL, 'binding': record['artifact_binding'], **verdict}
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    for arg in ('rubric', 'patch', 'probe_output', 'source_zip', 'base_archive'):
+        parser.add_argument(arg, type=Path)
+    print(json.dumps(judge(**vars(parser.parse_args()))))

@@ -250,9 +250,11 @@ class ShipMergeTests(MergeFixture):
         self.run_info['pull_requests'][0]['base']['ref'] = 'main'
         self.verified = True
         self.move_default = False
-        self.files = [{'filename': 'adapter.py'}]
+        self.files = [{'filename': 'src/depwatcher/adapter.py'}]
+        self.details = [{'id': 27, 'creator': {'id': 22429695}}]
         self.statuses = [
             {
+                'id': 27,
                 'context': 'codecov/patch',
                 'state': 'success',
                 'target_url': 'https://app.codecov.io/gh',
@@ -278,8 +280,12 @@ class ShipMergeTests(MergeFixture):
             if self.move_default:
                 self.pr['repository']['defaultBranchRef']['target']['oid'] = MERGED
             result = {'sha': HEAD, 'total_count': len(self.statuses), 'statuses': self.statuses}
-        elif endpoint == f'{API}/pulls/12/files?per_page=100':
-            result = self.files
+        elif endpoint.startswith(f'{route}/statuses?per_page=100&page='):
+            start = 100 * (int(endpoint.split('=')[-1]) - 1)
+            result = self.details[start : start + 100]
+        elif endpoint.startswith(f'{API}/pulls/12/files?per_page=100&page='):
+            start = 100 * (int(endpoint.split('=')[-1]) - 1)
+            result = self.files[start : start + 100]
         else:
             return super().reply(argv)
         self.assertEqual(len(argv), 5)  # All REST calls above must be reads.
@@ -307,12 +313,47 @@ class ShipMergeTests(MergeFixture):
         self.check['check_suite']['id'] = 101
         self.assertNotEqual(self.gate(), 0)
 
-    def test_missing_codecov_only_allowed_for_demonstrably_unmeasured_changes(self):
+    def test_patch_applicability_uses_both_paths_and_coverage_scope(self):
         self.statuses.clear()
+        for patch_state in ('missing', 'neutral', 'skipped'):
+            if patch_state != 'missing':
+                self.check.update(
+                    app={'slug': 'codecov'}, name='codecov/patch', conclusion=patch_state
+                )
+            for old, new, allowed in (
+                ('docs/guide.md', 'tests/test_adapter.py', True),
+                ('scripts/check', 'src/depwatcher/template.html', True),
+                ('src/depwatcher/adapter.py', 'docs/guide.md', False),
+                ('tests/test_adapter.py', 'src/depwatcher/sub/adapter.py', False),
+                ('pyproject.toml', 'docs/settings.md', False),
+                ('docs/settings.md', '.github/codecov.yml', False),
+            ):
+                with self.subTest(patch_state=patch_state, old=old, new=new):
+                    self.files = [{'filename': new, 'previous_filename': old}]
+                    self.assertEqual(self.gate() == 0, allowed)
+
+    def test_patch_status_authenticates_current_status_id_on_reviewed_sha(self):
+        self.details.insert(0, {'id': 26, 'creator': {'id': 22429695}})
+        for creator in ({'id': 999, 'login': 'codecov[bot]'}, None, {}):
+            with self.subTest(creator=creator):
+                self.details[1]['creator'] = creator
+                self.assertNotEqual(self.gate(), 0)
+        self.details.pop()
         self.assertNotEqual(self.gate(), 0)
-        self.files = [{'filename': 'docs/guide.md'}]
+
+    def test_evidence_on_second_page(self):
+        self.details[:0] = [{'id': 99, 'creator': None}] * 100
         self.assertEqual(self.gate(), 0)
-        self.files[0]['previous_filename'] = 'adapter.py'
+        self.statuses.clear()
+        self.files[:0] = [{'filename': f'docs/{i}.md'} for i in range(100)]
+        self.assertNotEqual(self.gate(), 0)
+        self.files.pop()
+        self.assertEqual(self.gate(), 0)
+
+    def test_unmeasured_diff_does_not_excuse_failed_checks(self):
+        self.files = [{'filename': 'tests/test_adapter.py'}]
+        self.statuses.clear()
+        self.check.update(app={'slug': 'codecov'}, name='codecov/patch', conclusion='failure')
         self.assertNotEqual(self.gate(), 0)
 
     def test_failed_external_status_blocks_green_workflows(self):

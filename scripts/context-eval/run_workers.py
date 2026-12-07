@@ -249,29 +249,37 @@ async def isolated_worker(work, op, arm, fixture):
                     if m.get('role')=='assistant':
                         if m.get('model')!=ident['id'] or m.get('provider')!=ident['provider']:
                             raise RuntimeError('Model switched')
+                        if m.get('stopReason') in ('error','aborted'):
+                            raise RuntimeError('Provider stopped: '+m['stopReason'])
                         calls.append(m.get('usage')); reply=final_text(m)
                 if kind=='prompt_result' and x.get('id')==f'turn-{turn}':
                     log('prompt_result',x)
                     if x.get('status')!='completed':
                         raise RuntimeError(str(x))
                     break
-            if not reply or len(reply.encode())>OUT_BUDGET:
-                raise ValueError('Empty or over-limit response')
-            text=reply.strip()
-            if text.startswith('```') and text.endswith('```'):
-                text=text.split('\n',1)[1][:-3].strip()
-            act=json.loads(text)
-            if set(act)=={'submit'}:
-                changes=apply(act['submit'],texts); status='submitted'; return
-            if set(act)!={'read'} or not isinstance(act['read'],list) or len(act['read'])>64:
-                raise ValueError('Invalid action')
-            if turn==TURN_BUDGET:
-                raise ValueError('Read turn limit')
+            if reply is None:
+                raise RuntimeError('Completed prompt without an assistant reply')
+            try:
+                if not reply or len(reply.encode())>OUT_BUDGET:
+                    raise ValueError('Empty or over-limit response')
+                text=reply.strip()
+                if text.startswith('```') and text.endswith('```'):
+                    text=text.partition('\n')[2][:-3].strip()
+                act=json.loads(text)
+                if not isinstance(act,dict):
+                    raise ValueError('Invalid action')
+                if set(act)=={'submit'}:
+                    changes=apply(act['submit'],texts); status='submitted'; return
+                if set(act)!={'read'} or not isinstance(act['read'],list) or len(act['read'])>64:
+                    raise ValueError('Invalid action')
+                if turn==TURN_BUDGET:
+                    raise ValueError('Read turn limit')
+            except (ValueError, KeyError, TypeError, RecursionError) as exc:
+                status=f'{type(exc).__name__}: {exc}'
+                return
             msg,left=read_result(act['read'],texts,left,turn,opened)
     try:
         await asyncio.wait_for(run(),TIMEOUT)
-    except (ValueError, KeyError, TypeError, asyncio.TimeoutError) as exc:
-        status=f'{type(exc).__name__}: {exc}'
     finally:
         proc.stdin.close()
         if proc.returncode is None:

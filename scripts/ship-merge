@@ -13,12 +13,29 @@ mission = runpy.run_path(str(Path(__file__).with_name('mission-merge')))
 api, require, API = (mission[key] for key in ('api', 'require', 'API'))
 
 
-def docs_only(number):
-    # Conservative proof of no measured diff; check both sides of renames.
-    files = api(f'{API}/pulls/{number}/files?per_page=100')
-    return 0 < len(files) < 100 and all(
-        name.endswith('.md') for f in files for name in (f['filename'], f.get('previous_filename', f['filename']))
-    )
+def pages(endpoint, limit=None):
+    page = 1
+    while True:
+        rows = api(f'{endpoint}?per_page=100&page={page}')
+        yield from rows
+        if len(rows) < 100:
+            return
+        require(page != limit, 'Incomplete paginated evidence')
+        page += 1
+
+
+def unmeasured(number):
+    # GitHub caps PR file listings at 3,000; do not infer a complete diff at the cap.
+    seen = False
+    configs = {'pyproject.toml', '.coveragerc', 'setup.cfg', 'tox.ini', 'uv.lock'}
+    for change in pages(f'{API}/pulls/{number}/files', limit=30):
+        seen = True
+        for path in (change['filename'], change.get('previous_filename', change['filename'])):
+            if (path.startswith('src/depwatcher/') and path.endswith('.py')
+                    or path in configs or path.startswith('.github/workflows/')
+                    or path.rsplit('/', 1)[-1] in {'codecov.yml', '.codecov.yml', 'codecov.yaml', '.codecov.yaml'}):
+                return False
+    return seen
 
 
 def check_statuses(number, sha, ci_suite):
@@ -31,7 +48,7 @@ def check_statuses(number, sha, ci_suite):
         coverage |= patch
         skipped_release = (c['app']['slug'] == 'github-actions' and c['check_suite']['id'] == ci_suite
                            and c['name'] == 'Publish GitHub Release' and c['conclusion'] == 'skipped')
-        no_patch = patch and c['conclusion'] in ('neutral', 'skipped') and docs_only(number)
+        no_patch = patch and c['conclusion'] in ('neutral', 'skipped') and unmeasured(number)
         require(c['head_sha'] == sha and c['status'] == 'completed'
                 and (c['conclusion'] == 'success' or skipped_release or no_patch),
                 f"Unsuccessful check: {c['name']}")
@@ -44,8 +61,13 @@ def check_statuses(number, sha, ci_suite):
             target = urlsplit(status['target_url'] or '')
             require(target.scheme == 'https' and target.hostname in ('codecov.io', 'app.codecov.io'),
                     'Unexpected Codecov status target')
-            coverage |= status['context'].lower() == 'codecov/patch'
-    require(coverage or docs_only(number), 'No Codecov patch evidence for a potentially measured diff')
+            if status['context'].lower() == 'codecov/patch':
+                # Combined statuses omit creator. Authenticate the exact current status,
+                # not an earlier success with the same context on the same commit.
+                detail = next((row for row in pages(f'{route}/statuses') if row['id'] == status['id']), {})
+                require((detail.get('creator') or {}).get('id') == 22429695, 'Unexpected Codecov patch publisher')
+                coverage = True
+    require(coverage or unmeasured(number), 'No Codecov patch evidence for a potentially measured diff')
 
 
 def main(argv=None):
