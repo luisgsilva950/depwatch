@@ -1,8 +1,10 @@
 import io
+import json
 import unittest
 from contextlib import redirect_stdout
-from datetime import date, timedelta
+from datetime import date, timedelta, timezone
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 from depwatcher import news
@@ -177,3 +179,45 @@ class DailyNews(unittest.TestCase):
             self.assertNotIn('None published', text)
             self.assertEqual('other-id' in text, '--all' in args)
             self.assertEqual('depwatcher news --all' in text, '--all' not in args)
+
+    def test_pagination_keeps_retrieved_advisories_when_one_source_fails(self):
+        def page(ident=None, next_url=None):
+            rows = [
+                {
+                    'ghsa_id': ident,
+                    'summary': 'Advisory',
+                    'html_url': 'https://example.invalid/advisory',
+                    'published_at': '2026-03-08T13:00:00Z',
+                    'identifiers': [],
+                }
+            ]
+            body = io.BytesIO(json.dumps(rows if ident else {'error': 'unavailable'}).encode())
+            body.headers = {'Link': f'<{next_url}>; rel="next"'} if next_url else {}
+            return body
+
+        second = news.API + '?page=2'
+        for case in ('complete', 'malformed', 'foreign', 'repeated'):
+
+            def serve(request, timeout, case=case):
+                url = request.full_url
+                if url == second:
+                    return page('second' if case == 'complete' else None)
+                query = parse_qs(urlsplit(url).query)
+                if query.get('type') == ['malware']:
+                    return page('malware')
+                self.assertEqual(query.get('type'), ['reviewed'])
+                self.assertEqual(open_page.call_count, 1, 'must not follow a repeated URL')
+                links = {'foreign': 'https://other.invalid/advisories', 'repeated': url}
+                return page('first', links.get(case, second))
+
+            with (
+                self.subTest(case=case),
+                patch.object(news, 'urlopen', side_effect=serve) as open_page,
+            ):
+                result = news.digest(date(2026, 3, 8), timezone.utc)
+                self.assertIn('🔗  first ·', result.other)
+                self.assertIn('🔗  malware ·', result.other)
+                self.assertEqual(result.complete, case == 'complete')
+                self.assertEqual('🔗  second ·' in result.other, case == 'complete')
+                if not result.complete:
+                    self.assertIn('Partial or unavailable: reviewed', result.header)
