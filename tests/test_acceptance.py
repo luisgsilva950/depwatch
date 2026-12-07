@@ -241,6 +241,63 @@ class ScanAcceptance(unittest.TestCase):
                 else:
                     self.assertEqual(report['findings'], [])
 
+    def test_malformed_osv_page_preserves_valid_advisories(self):
+        directory = self.root / 'mixed-page'
+        directory.mkdir()
+        lock = directory / 'package-lock.json'
+        location = 'node_modules/demo-leaf'
+        packages = {
+            '': {'dependencies': {'demo-leaf': '2.0.0'}},
+            location: {
+                'version': '2.0.0',
+                'resolved': 'https://registry.npmjs.org/demo-leaf/-/demo-leaf-2.0.0.tgz',
+            },
+        }
+        lock.write_text(json.dumps({'lockfileVersion': 3, 'packages': packages}), 'utf-8')
+        query = {'package': {'ecosystem': 'npm', 'name': 'demo-leaf'}, 'version': '2.0.0'}
+        second = dict(query, page_token='p2')
+        valid = {'id': 'MAL-2099-902'}
+
+        def batch(queries):
+            if queries == [query]:
+                return {'results': [{'next_page_token': 'p2'}]}
+            self.assertEqual(queries, [second])
+            return {'results': [{'vulns': _vulns}]}
+
+        for case, _vulns in (
+            ('valid-first', [valid, {}]),
+            ('valid-last', [{}, valid]),
+            ('malformed-only', [{}]),
+        ):
+            store = AlertStore(self.root.parent / f'alerts-{case}')
+            with (
+                self.subTest(case=case),
+                patch('depwatcher.cli.AlertStore', return_value=store),
+                patch('depwatcher.osv.request_batch', side_effect=batch) as request,
+            ):
+                code, report = self.scan(directory)
+                self.assertEqual([c.args[0] for c in request.call_args_list], [[query], [second]])
+                self.assertEqual(code, 2, report)
+                self.assertFalse(report['coverage']['complete'])
+                self.assertEqual(report['coverage']['unique_queries'], 1)
+                self.assertEqual(report['coverage']['successful_queries'], 0)
+                (error,) = report['errors']
+                self.assertEqual(error['project'], lock.name)
+                self.assertEqual((error['ecosystem'], error['package'], error['version']), JS_LEAF)
+                if case == 'malformed-only':
+                    self.assertEqual(report['findings'], [])
+                    self.assertEqual(store.pending(), [])
+                else:
+                    self.assertEqual([f['id'] for f in report['findings']], [valid['id']])
+                    (hit,) = report['findings']
+                    self.assertEqual((hit['ecosystem'], hit['package'], hit['version']), JS_LEAF)
+                    self.assertEqual(hit['project'], lock.name)
+                    self.assertEqual(hit['occurrence'], location)
+                    self.assertEqual(hit['path'], [lock.name, 'demo-leaf'])
+                    (alert,) = store.pending()
+                    self.assertEqual(alert['malware'], 1)
+                    self.assertFalse(alert['complete'])
+
     def test_private_registry_is_reported_but_never_queried(self):
         path = self.root / FRONTEND
         lock = json.loads(path.read_text(encoding='utf-8'))
