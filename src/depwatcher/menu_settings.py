@@ -19,6 +19,8 @@ def save_settings(schedule, config, enabled):
     state = schedule.status()
     installed, loaded = state['enabled'], state['loaded']
     previous = state['config']
+    if enabled or previous != config:
+        schedule.validate_config(config)
     # Stop before reconfiguring: an interval edit would otherwise restart an agent
     # the user is disabling. A loaded agent without its plist must also be stopped
     # before enable() can install it. Schedule checks ownership before either action.

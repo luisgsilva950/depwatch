@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import tempfile
@@ -13,11 +14,16 @@ class SaveSettings(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
+        home = patch.dict(os.environ, HOME=str(root))
+        home.start()
+        self.addCleanup(home.stop)
+        project = root / 'project'
+        project.mkdir()
         self.save = import_module('depwatcher.menu_settings').save_settings
         self.schedule = import_module('depwatcher.scheduler').Schedule(
             state_dir=root / 'state', launch_agents_dir=root / 'agents', executable=sys.executable
         )
-        self.config = dict(path=str(root), interval=1800, types=[], severities=[], tree=False)
+        self.config = dict(path=str(project), interval=1800, types=[], severities=[], tree=False)
         self.loaded = False
         self.transitions = []
 
@@ -43,6 +49,46 @@ class SaveSettings(unittest.TestCase):
         self.assertEqual(self.transitions, ['bootstrap', 'bootout'])
         self.assertFalse(self.schedule.plist.exists())
         self.assertEqual(self.schedule.status()['config']['interval'], 600)
+
+    def test_rejected_home_draft_preserves_loaded_project_without_plist(self):
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                self.save(self.schedule, self.config, True)
+                self.schedule.plist.unlink()
+                self.transitions.clear()
+                before = self.schedule.config_path.read_bytes()
+                with self.assertRaisesRegex(ValueError, 'project directory or manifest'):
+                    self.save(self.schedule, {**self.config, 'path': str(Path.home())}, enabled)
+                self.assertEqual(self.transitions, [])
+                self.assertTrue(self.loaded)
+                self.assertFalse(self.schedule.plist.exists())
+                self.assertEqual(self.schedule.config_path.read_bytes(), before)
+
+    def test_disable_unchanged_legacy_home_in_settings(self):
+        self.save(self.schedule, self.config, True)
+        legacy = {**self.config, 'path': str(Path.home())}
+        saved = json.dumps(legacy, indent=2).encode()
+        self.schedule.config_path.write_bytes(saved)
+        self.transitions.clear()
+        self.save(self.schedule, legacy, False)
+        self.assertEqual(self.transitions, ['bootout'])
+        self.assertFalse(self.loaded)
+        self.assertFalse(self.schedule.plist.exists())
+        self.assertEqual(self.schedule.config_path.read_bytes(), saved)
+
+    def test_enable_unchanged_legacy_home_refuses_before_mismatch_repair(self):
+        self.save(self.schedule, self.config, True)
+        self.schedule.plist.unlink()
+        legacy = {**self.config, 'path': str(Path.home())}
+        saved = json.dumps(legacy, indent=2).encode()
+        self.schedule.config_path.write_bytes(saved)
+        self.transitions.clear()
+        with self.assertRaisesRegex(ValueError, 'project directory or manifest'):
+            self.save(self.schedule, legacy, True)
+        self.assertEqual(self.transitions, [])
+        self.assertTrue(self.loaded)
+        self.assertFalse(self.schedule.plist.exists())
+        self.assertEqual(self.schedule.config_path.read_bytes(), saved)
 
     def test_repair_both_directions_of_launch_agent_mismatch(self):
         self.save(self.schedule, self.config, True)

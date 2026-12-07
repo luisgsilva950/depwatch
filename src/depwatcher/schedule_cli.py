@@ -77,6 +77,8 @@ def _show(status):
             last['code'], 'execution failed'
         )
         print(f'📋  Last attempt: {local_timestamp(last["finished_at"])} · {verdict}')
+        if reason := last.get('reason'):
+            print(safe_text(reason))
     print(f'📄  Report location: {safe_text(status["report_path"])}')
 
 
