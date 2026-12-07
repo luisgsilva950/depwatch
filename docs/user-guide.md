@@ -93,6 +93,7 @@ This run returned `0` because coverage was complete and none of the four advisor
 | Poetry `poetry.lock` formats 2.0 and 2.1 | Public PyPI pins and transitive dependencies for the scanner environment, across locked groups and extras. Format 2.1 preserves per-group occurrences and markers. | Format 2.0 lacks per-group resolution data. Without a sibling `pyproject.toml`, project roots are unknown. Private, direct and ambiguous active dependencies make coverage incomplete. |
 | Bundler `Gemfile.lock` (Bundler 1, 2 and 4 text format) | Public RubyGems specs and locked dependency edges across listed platforms. | Git, path, private or ambiguous sources and unsupported entries make coverage incomplete. No Ruby code is evaluated. |
 | npm `package-lock.json` v2/v3 | Package occurrences and edges recorded in the lockfile, including nested dependencies and workspaces. | Does not run npm or lifecycle scripts. A bundled package with no independently verifiable public source stays in the tree but is not sent to OSV. |
+| NuGet `*.spdx.json` (SPDX 2.3) | Package occurrences by SPDXID. Only document `DESCRIBES` and package `DEPENDS_ON` relationships supply paths. | Requires exported restore metadata and a matching raw archive checksum. Does not scan `.csproj`, restore packages or infer a source from a lockfile or purl. |
 
 A directory scan skips locations such as `.git`, virtual environments and `node_modules`. A missing compatible public wheel is reported under `coverage.not_found`; that alone does not make coverage incomplete. Unknown active sources, resolver failures and failed OSV requests can.
 
@@ -105,6 +106,15 @@ Use `depwatcher scan --tree path/to/poetry.lock` or pass the project directory. 
 Use `depwatcher scan --tree path/to/Gemfile.lock` to inspect Bundler dependency paths.
 
 Scan a Pipenv project with `depwatcher scan path/to/Pipfile.lock` or pass its directory for discovery. DepWatcher reads named indexes from `_meta.sources`. An entry without an index can be checked only when all declared sources identify public PyPI.
+
+**NuGet inventory example:** `depwatcher scan tests/fixtures/nuget/nested/demo.spdx.json --format json`, or pass `tests/fixtures/nuget` for recursive discovery. Each package needs one matching NuGet purl, a canonical [public flat-container artifact URL](https://learn.microsoft.com/en-us/nuget/api/package-base-address-resource#download-package-content-nupkg), and a SHA512 checksum. Use lowercase ASCII IDs (letters and digits separated by single `.`, `_` or `-`) and exact three-component release versions such as `2.0.0`. Ranges, prereleases and versions needing normalization are not supported.
+
+Beside the inventory, export `<inventory-filename>.nuget/<lower-id>/<normalized-version>/` with these two files from the same restore:
+
+- `.nupkg.metadata`: [NuGet 5.9+ metadata](https://learn.microsoft.com/en-us/nuget/concepts/troubleshooting-installed-packages) with `version: 2`, a valid `contentHash`, and `source` exactly `https://api.nuget.org/v3/index.json`.
+- `<lower-id>.<normalized-version>.nupkg.sha512`: the base64 SHA512 of the **raw archive**, matching the inventory's hexadecimal SHA512. NuGet's [PackageExtractor](https://github.com/NuGet/NuGet.Client/blob/dev/src/NuGet.Core/NuGet.Packaging/PackageExtractor.cs) records the **unsigned-content** hash in `contentHash`; it can differ for signed packages.
+
+These are corroborating assertions from the export, not independent verification of package bytes. DepWatcher does not consult global caches, fetch packages or follow links in the export. Missing, malformed, private or ambiguous evidence leaves that occurrence unchecked (exit `2`); other validated packages can still produce findings.
 
 **Network and privacy:** The lockfile adapters read local files. Python resolution may download wheels or metadata from PyPI. DepWatcher sends public package ecosystems, names and versions to OSV, not local paths, manifests or the graph. Reports and progress logs **do** contain local paths and package names; review them before sharing.
 

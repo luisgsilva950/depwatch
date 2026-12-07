@@ -49,7 +49,7 @@ def _discover(target, errors):
         if 'pyvenv.cfg' in names:
             dirs.clear()
             continue
-        dirs[:] = sorted(d for d in dirs if d not in IGNORE)
+        dirs[:] = sorted(d for d in dirs if d not in IGNORE and not d.endswith('.spdx.json.nuget'))
         for name in sorted(names):
             path = Path(parent, name)
             for adapter in ADAPTERS:
@@ -127,7 +127,7 @@ def scan(target: Path, tree=False):
         errors.append(
             {
                 'project': None,
-                'message': f'⚠️  {why}: {target}. Expected requirements*.txt, package-lock.json, Pipfile.lock, Gemfile.lock, poetry.lock, uv.lock or pnpm-lock.yaml.',
+                'message': f'⚠️  {why}: {target}. Expected requirements*.txt, package-lock.json, Pipfile.lock, Gemfile.lock, poetry.lock, uv.lock, pnpm-lock.yaml or *.spdx.json.',
             }
         )
 
