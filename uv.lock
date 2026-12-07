@@ -130,7 +130,7 @@ wheels = [
 
 [[package]]
 name = "depwatcher"
-version = "0.5.0"
+version = "0.13.1"
 source = { editable = "." }
 dependencies = [
     { name = "cvss" },
