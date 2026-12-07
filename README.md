@@ -50,11 +50,19 @@ Use `depwatcher scan --format json > report.json` for CI: the report goes to std
 
 ## macOS menu and security news
 
-Run `depwatcher menubar --background`, choose **Choose a project…**, then **Run scan now**. Recurring scans stay off until enabled in **Settings…**. The [menu guide](docs/user-guide.md#macos-menu-bar-and-scheduled-scans) shows the history chart, alert review and scheduling commands.
+Start the menu with `depwatcher menubar --background`. Click the shield-and-eye icon, choose **Choose a project…**, then **Run scan now**. Recurring scans stay off until enabled in **Settings…**.
 
-<img src="docs/images/overview/overview-history.png" width="640" alt="DepWatcher scan overview with demo run history, malware counts and pending alerts">
+**Scan summary.** The latest scan of this demo project found two malware occurrences. **Review pending alerts…** opens the findings; the chart distinguishes a clean zero from an incomplete scan or a failed run.
 
-For advisories published today, run `depwatcher news` or choose **Security news…** in the menu. The [daily digest](docs/user-guide.md#daily-security-news) uses your local time zone and does not require a project.
+<img src="docs/images/menubar-summary.png" width="360" alt="DepWatcher menu: two malware occurrences, pending alerts and a five-run chart with clean, incomplete and failed runs">
+
+**Scan overview.** Choose **Expand scan overview…** to see the target, schedule and run history together. In the example below, the failed scan has *no result*; the incomplete scan found *at least one* malware occurrence. See the [menu guide](docs/user-guide.md#expand-the-scan-overview) for details.
+
+<img src="docs/images/overview/overview-history.png" width="680" alt="Scan overview for sample-project: an hourly schedule, one target awaiting review and five timestamped scan results">
+
+**Daily security news.** Choose **Security news…** or run `depwatcher news` to read advisories published today in your local time zone. This is a [GitHub Advisory Database digest](docs/user-guide.md#daily-security-news), not a scan of your dependencies. The capture shows two fictional advisories: one vulnerability and one malicious package.
+
+<img src="docs/images/daily-news.png" width="680" alt="Security news: feed coverage and refresh time, followed by a demo-client vulnerability and a demo-helper malware advisory">
 
 ## For maintainers
 
