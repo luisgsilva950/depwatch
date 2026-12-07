@@ -15,6 +15,8 @@ _depwatcher() {
       '*--type[🔎  Filter finding type]:🔎  Type:(malware vulnerability)' \
       '*--severity[🎚️  Filter exact severity]:🎚️  Severity:(none low medium high critical unknown)' \
       '--help[❓  Show help]' '1:📁  File or directory:_files'
+  elif [[ $words[2] == menubar ]]; then
+    _arguments '--background[Start the menu and return to the terminal]' '--help[Show help]'
   elif [[ $words[2] == schedule && CURRENT == 3 ]]; then
     local -a actions
     actions=('set:⚙️  Set target and interval' 'enable:▶️  Enable schedule' 'disable:⏸️  Disable schedule' 'status:📋  Show status' 'run:🔎  Run now')

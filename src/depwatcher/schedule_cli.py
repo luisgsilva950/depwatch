@@ -2,8 +2,12 @@
 
 import argparse
 import json
+import os
+import plistlib
 import re
+import subprocess
 import sys
+import tempfile
 from importlib import import_module
 from pathlib import Path
 
@@ -21,7 +25,12 @@ def interval(value):
 
 
 def register(commands):
-    commands.add_parser('menubar', help='🖥️  Open the macOS menu bar controls.')
+    menu = commands.add_parser('menubar', help='🖥️  Open the macOS menu bar controls.')
+    menu.add_argument(
+        '--background',
+        action='store_true',
+        help='Start the menu in the current login session and return to the terminal.',
+    )
     schedule = commands.add_parser('schedule', help='⏱️  Manage recurring macOS scans.')
     actions = schedule.add_subparsers(dest='action', required=True, metavar='ACTION')
     setup = actions.add_parser('set', help='⚙️  Save a scan target, filters, and interval.')
@@ -71,11 +80,44 @@ def _show(status):
     print(f'📄  Report location: {safe_text(status["report_path"])}')
 
 
+_MENU_LABEL = 'io.depwatcher.menubar'
+
+
+def _background_menu():
+    label = _MENU_LABEL
+    domain = f'gui/{os.getuid()}'
+    service = f'{domain}/{label}'
+
+    def launchctl(*args):
+        return subprocess.run(['/bin/launchctl', *args], capture_output=True, text=True)
+
+    # kickstart without -k leaves an already running menu alone, including one
+    # installed as a login item. Do not install or replace a persistent agent.
+    if launchctl('kickstart', service).returncode == 0:
+        return
+    with tempfile.TemporaryDirectory() as directory:
+        plist = Path(directory) / f'{label}.plist'
+        executable = Path(sys.executable).with_name('depwatcher')
+        plist.write_bytes(
+            plistlib.dumps({'Label': label, 'ProgramArguments': [str(executable), 'menubar']})
+        )
+        loaded = launchctl('bootstrap', domain, str(plist))
+        # Another invocation can register the same label before our bootstrap.
+        started = launchctl('kickstart', service)
+        if started.returncode:
+            reason = loaded.stderr.strip() or started.stderr.strip()
+            raise RuntimeError(f'Cannot start the menu in this macOS login session: {reason}')
+
+
 def dispatch(args, parser):
     if sys.platform != 'darwin':
         parser.error('Menu bar and scheduling controls require macOS.')
     try:
         if args.command == 'menubar':
+            if args.background:
+                _background_menu()
+                print('Menu bar launch requested. You can close this terminal.')
+                return 0
             return import_module('.menubar', __package__).main()
         schedule = import_module('.scheduler', __package__).Schedule()
         if args.action == 'set':
