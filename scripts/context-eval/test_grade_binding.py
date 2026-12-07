@@ -1,3 +1,4 @@
+import difflib
 import hashlib
 import json
 import subprocess
@@ -22,20 +23,32 @@ class BindingTest(unittest.TestCase):
         self.base = self.root / 'base.zip'
         with ZipFile(self.base, 'w') as archive:
             archive.writestr(ZipInfo('src/depwatcher/example.py'), 'value = 0\n')
+            archive.writestr(ZipInfo('tests/test_existing.py'), 'def test_value():\n    assert value == 0\n')
         self.probes = Path(grade_run.__file__).with_name('grade_probes.py')
 
-    def control(self, n):
-        source = self.root / f'{n}.zip'
+    def control(self, n, test_path=None):
+        stem = str(n) if test_path is None else f'{n}-{Path(test_path).stem}'
+        source = self.root / f'{stem}.zip'
+        test_body = 'def test_value():\n    assert value == 1\n'
         with ZipFile(source, 'w') as archive:
             archive.writestr(ZipInfo('depwatcher/example.py'), f'value = {n}\n')
-        diff = self.root / f'{n}.diff'
+            if test_path is not None:
+                archive.writestr(ZipInfo(test_path), test_body)
+        diff = self.root / f'{stem}.diff'
         diff.write_text('--- a/src/depwatcher/example.py\n+++ b/src/depwatcher/example.py\n'
                         f'@@ -1 +1 @@\n-value = 0\n+value = {n}\n')
+        if test_path is not None:
+            with ZipFile(self.base) as base:
+                old = base.read(test_path).decode() if test_path in base.namelist() else ''
+            with diff.open('a') as stream:
+                stream.writelines(difflib.unified_diff(
+                    old.splitlines(True), test_body.splitlines(True),
+                    'a/' + test_path if old else '/dev/null', 'b/' + test_path))
         scores = {key: (i + n) % 2 for i, key in enumerate(OUTCOMES)}
         with patch.object(grade_run, 'probe', return_value=json.dumps(scores).encode()):
             receipt = grade_run.run(source, self.probes)
         self.assertEqual(receipt['source_sha256'], hashlib.sha256(source.read_bytes()).hexdigest())
-        record = self.root / f'{n}.json'
+        record = self.root / f'{stem}.json'
         record.write_text(json.dumps(receipt))
         return diff, record, source
 
@@ -61,6 +74,22 @@ class BindingTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         self.judge(crossed)
             model.assert_not_called()
+
+    def test_archive_accounts_for_every_submitted_test_before_judging(self):
+        plain = self.control(1)
+        verdict = {'J1': 1, 'J2': 1, 'test_reason': 'first', 'repair_reason': 'second'}
+        with patch('grade_judge.subprocess.run', return_value=subprocess.CompletedProcess(
+                [], 0, stdout=json.dumps(verdict))) as model:
+            self.assertEqual(self.judge(plain)['J1'], 1)
+            for path in ('tests/test_existing.py', 'tests/test_new.py'):
+                with self.subTest(path=path):
+                    tested = self.control(1, path)
+                    self.assertIn(path, self.judge(tested)['binding'])
+                    model.reset_mock()
+                    for diff, record, source in ((plain[0], *tested[1:]), (tested[0], *plain[1:])):
+                        with self.assertRaises(ValueError):
+                            self.judge((diff, record, source))
+                    model.assert_not_called()
 
     def test_invalid_receipts_rejected_before_judging(self):
         control = self.control(1)

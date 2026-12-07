@@ -27,8 +27,9 @@ def evidence(diff, manifest, base):
         if groups and (line.startswith(('--- ', '+++ ', '@@ ', ' ', '+', '-', '\\'))):
             groups[-1].append(line)
     verified, clean = {}, []
-    expected_package = {p: hashlib.sha256(base.read(p)).hexdigest() for p in base.namelist()
-                        if p.startswith('src/depwatcher/') and p.endswith('.py')}
+    # Bundles contain the full package but only the submitted test postimages.
+    expected = {p: hashlib.sha256(base.read(p)).hexdigest() for p in base.namelist()
+                if p.startswith('src/depwatcher/') and p.endswith('.py')}
     for lines in groups:
         paths = [line[4:].split('\t')[0].strip() for line in lines[:2]]
         if len(paths) != 2 or not lines[1].startswith('+++ '):
@@ -67,16 +68,14 @@ def evidence(diff, manifest, base):
         digest = None if new == '/dev/null' else hashlib.sha256(''.join(post).encode()).hexdigest()
         if manifest.get(path) != digest:
             raise ValueError('diff and artifact disagree')
-        if path.startswith('src/'):
-            if digest is None:
-                del expected_package[path]
-            else:
-                expected_package[path] = digest
+        if digest is None:
+            expected.pop(path, None)
+        else:
+            expected[path] = digest
         verified[path] = 'postimage matches submitted artifact'
         clean.extend([f'--- {old}\n', f'+++ {new}\n', *lines[2:]])
-    actual_package = {p: v for p, v in manifest.items() if p.startswith('src/depwatcher/') and p.endswith('.py')}
-    if expected_package != actual_package:
-        raise ValueError('submitted package differs outside the patch')
+    if expected != manifest:
+        raise ValueError('submitted archive differs outside the patch')
     return verified, ''.join(clean)
 
 
