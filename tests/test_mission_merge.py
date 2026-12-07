@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 MAIN = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'scripts/mission-merge'))['main']
+SHIP = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'scripts/ship-merge'))['main']
 REPO = 'luisgsilva950/depwatcher'
 API = f'repos/{REPO}'
 URL = f'https://github.com/{REPO}'
@@ -15,7 +16,7 @@ HEAD, BASE, MERGED = ('a' * 40, 'b' * 40, 'c' * 40)
 ARGS = ['8', '12', HEAD]
 
 
-class MissionMergeTests(unittest.TestCase):
+class MergeFixture(unittest.TestCase):
     def setUp(self):
         self.receipt = dict(
             viewerDidAuthor=True,
@@ -81,7 +82,7 @@ class MissionMergeTests(unittest.TestCase):
         self.assertEqual(argv[:4], ['gh', 'api', '--hostname', 'github.com'])
         endpoint, *fields = argv[4:]
         if endpoint == 'graphql' and f'url={URL}/pull/12' in fields:
-            result = {'data': {'resource': self.pr}}
+            result = {'data': {'resource': self.pr, 'viewer': {'login': REPO.split('/')[0]}}}
         elif endpoint == f'{API}/pulls/12/merge':
             self.merges.append(fields)
             if f'sha={self.head_at_merge}' not in fields:
@@ -96,9 +97,15 @@ class MissionMergeTests(unittest.TestCase):
             }
         else:
             for file, run in [('ci.yml', 99), ('commit-subjects.yml', 100)]:
-                query = 'event=pull_request&branch=mission%2Fissue-8&per_page=1'
+                branch = self.pr['headRefName'].replace('/', '%2F')
+                query = f'event=pull_request&branch={branch}&per_page=1'
                 if endpoint == f'{API}/actions/workflows/{file}/runs?{query}':
-                    info = {'id': run, 'path': f'.github/workflows/{file}', **self.run_info}
+                    info = {
+                        'id': run,
+                        'check_suite_id': run,
+                        'path': f'.github/workflows/{file}',
+                        **self.run_info,
+                    }
                     result = {'workflow_runs': [info], 'total_count': 3}
                     break
                 if endpoint == f'{API}/actions/runs/{run}/attempts/2/jobs?per_page=100':
@@ -115,6 +122,8 @@ class MissionMergeTests(unittest.TestCase):
                 self.fail(f'Unexpected gh request: {endpoint}')
         return json.dumps(result).encode()
 
+
+class MissionMergeTests(MergeFixture):
     @staticmethod
     def gate(*args):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -222,3 +231,145 @@ class MissionMergeTests(unittest.TestCase):
                 self.gate(*args)
             self.assertNotEqual(error.exception.code, 0)
         self.gh.assert_not_called()
+
+
+class ShipMergeTests(MergeFixture):
+    def setUp(self):
+        super().setUp()
+        self.pr.update(
+            repository={
+                'owner': {'login': REPO.split('/')[0]},
+                'defaultBranchRef': {'name': 'main', 'target': {'oid': BASE}},
+            },
+            baseRefName='main',
+            title='fix(adapter): normalize package names',
+            headRefName='fix/adapter',
+            closingIssuesReferences={'totalCount': 0, 'nodes': []},
+        )
+        self.run_info['head_branch'] = 'fix/adapter'
+        self.run_info['pull_requests'][0]['base']['ref'] = 'main'
+        self.verified = True
+        self.move_default = False
+        self.files = [{'filename': 'src/depwatcher/adapter.py'}]
+        self.details = [{'id': 27, 'creator': {'id': 22429695}}]
+        self.statuses = [
+            {
+                'id': 27,
+                'context': 'codecov/patch',
+                'state': 'success',
+                'target_url': 'https://app.codecov.io/gh',
+            }
+        ]
+        self.check = dict(
+            head_sha=HEAD,
+            app={'slug': 'github-actions'},
+            name='Publish GitHub Release',
+            check_suite={'id': 99},
+            status='completed',
+            conclusion='skipped',
+        )
+
+    def reply(self, argv):
+        route = f'{API}/commits/{HEAD}'
+        endpoint = argv[4]
+        if endpoint == route:
+            result = {'sha': HEAD, 'commit': {'verification': {'verified': self.verified}}}
+        elif endpoint == f'{route}/check-runs?filter=latest&per_page=100':
+            result = {'total_count': 1, 'check_runs': [self.check]}
+        elif endpoint == f'{route}/status?per_page=100':
+            if self.move_default:
+                self.pr['repository']['defaultBranchRef']['target']['oid'] = MERGED
+            result = {'sha': HEAD, 'total_count': len(self.statuses), 'statuses': self.statuses}
+        elif endpoint.startswith(f'{route}/statuses?per_page=100&page='):
+            start = 100 * (int(endpoint.split('=')[-1]) - 1)
+            result = self.details[start : start + 100]
+        elif endpoint.startswith(f'{API}/pulls/12/files?per_page=100&page='):
+            start = 100 * (int(endpoint.split('=')[-1]) - 1)
+            result = self.files[start : start + 100]
+        else:
+            return super().reply(argv)
+        self.assertEqual(len(argv), 5)  # All REST calls above must be reads.
+        return json.dumps(result).encode()
+
+    @staticmethod
+    def gate(*extra):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return SHIP(['12', 'fix/adapter', BASE, HEAD, *extra])
+
+    def test_signed_green_ordinary_pr_is_read_only(self):
+        self.assertEqual(self.gate(), 0)
+        with self.assertRaises(SystemExit):
+            self.gate('--merge')
+        self.assertEqual(self.merges, [])
+
+    def test_unsigned_and_stale_evidence(self):
+        self.verified = False
+        self.assertNotEqual(self.gate(), 0)
+        self.verified = True
+        self.changed_head = True
+        self.assertNotEqual(self.gate(), 0)
+
+    def test_other_skipped_check_even_with_release_name_blocks(self):
+        self.check['check_suite']['id'] = 101
+        self.assertNotEqual(self.gate(), 0)
+
+    def test_patch_applicability_uses_both_paths_and_coverage_scope(self):
+        self.statuses.clear()
+        for patch_state in ('missing', 'neutral', 'skipped'):
+            if patch_state != 'missing':
+                self.check.update(
+                    app={'slug': 'codecov'}, name='codecov/patch', conclusion=patch_state
+                )
+            for old, new, allowed in (
+                ('docs/guide.md', 'tests/test_adapter.py', True),
+                ('scripts/check', 'src/depwatcher/template.html', True),
+                ('src/depwatcher/adapter.py', 'docs/guide.md', False),
+                ('tests/test_adapter.py', 'src/depwatcher/sub/adapter.py', False),
+                ('pyproject.toml', 'docs/settings.md', False),
+                ('docs/settings.md', '.github/codecov.yml', False),
+            ):
+                with self.subTest(patch_state=patch_state, old=old, new=new):
+                    self.files = [{'filename': new, 'previous_filename': old}]
+                    self.assertEqual(self.gate() == 0, allowed)
+
+    def test_patch_status_authenticates_current_status_id_on_reviewed_sha(self):
+        self.details.insert(0, {'id': 26, 'creator': {'id': 22429695}})
+        for creator in ({'id': 999, 'login': 'codecov[bot]'}, None, {}):
+            with self.subTest(creator=creator):
+                self.details[1]['creator'] = creator
+                self.assertNotEqual(self.gate(), 0)
+        self.details.pop()
+        self.assertNotEqual(self.gate(), 0)
+
+    def test_evidence_on_second_page(self):
+        self.details[:0] = [{'id': 99, 'creator': None}] * 100
+        self.assertEqual(self.gate(), 0)
+        self.statuses.clear()
+        self.files[:0] = [{'filename': f'docs/{i}.md'} for i in range(100)]
+        self.assertNotEqual(self.gate(), 0)
+        self.files.pop()
+        self.assertEqual(self.gate(), 0)
+
+    def test_unmeasured_diff_does_not_excuse_failed_checks(self):
+        self.files = [{'filename': 'tests/test_adapter.py'}]
+        self.statuses.clear()
+        self.check.update(app={'slug': 'codecov'}, name='codecov/patch', conclusion='failure')
+        self.assertNotEqual(self.gate(), 0)
+
+    def test_failed_external_status_blocks_green_workflows(self):
+        self.statuses.append({'context': 'policy', 'state': 'failure'})
+        self.assertNotEqual(self.gate(), 0)
+
+    def test_upstream_moves_without_changing_pr_or_ci_base(self):
+        self.move_default = True
+        self.assertNotEqual(self.gate(), 0)
+
+    def test_nonconforming_squash_subject_blocks(self):
+        self.pr['title'] = 'Update packages'
+        self.assertNotEqual(self.gate(), 0)
+
+    def test_project_only_coverage_does_not_verify_measured_patch(self):
+        self.statuses[0]['context'] = 'codecov/project'
+        self.assertNotEqual(self.gate(), 0)
+        self.check.update(app={'slug': 'codecov'}, name='codecov/patch', conclusion='success')
+        self.assertEqual(self.gate(), 0)

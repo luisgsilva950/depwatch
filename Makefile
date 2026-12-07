@@ -1,6 +1,7 @@
 .PHONY: lint format gui-smoke
 
 lint:
+	uv run --locked python scripts/check-profiles
 	uv run --locked ruff check src tests
 	uv run --locked ruff format --check src tests
 

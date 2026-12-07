@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Check an ordinary PR against its accepted base and reviewed head. Never merges."""
+
+import argparse
+import re
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+mission = runpy.run_path(str(Path(__file__).with_name('mission-merge')))
+api, require, API = (mission[key] for key in ('api', 'require', 'API'))
+
+
+def pages(endpoint, limit=None):
+    page = 1
+    while True:
+        rows = api(f'{endpoint}?per_page=100&page={page}')
+        yield from rows
+        if len(rows) < 100:
+            return
+        require(page != limit, 'Incomplete paginated evidence')
+        page += 1
+
+
+def unmeasured(number):
+    # GitHub caps PR file listings at 3,000; do not infer a complete diff at the cap.
+    seen = False
+    configs = {'pyproject.toml', '.coveragerc', 'setup.cfg', 'tox.ini', 'uv.lock'}
+    for change in pages(f'{API}/pulls/{number}/files', limit=30):
+        seen = True
+        for path in (change['filename'], change.get('previous_filename', change['filename'])):
+            if (path.startswith('src/depwatcher/') and path.endswith('.py')
+                    or path in configs or path.startswith('.github/workflows/')
+                    or path.rsplit('/', 1)[-1] in {'codecov.yml', '.codecov.yml', 'codecov.yaml', '.codecov.yaml'}):
+                return False
+    return seen
+
+
+def check_statuses(number, sha, ci_suite):
+    route = f'{API}/commits/{sha}'
+    checks = api(f'{route}/check-runs?filter=latest&per_page=100')
+    require(checks['total_count'] == len(checks['check_runs']), 'Incomplete check runs')
+    coverage = False
+    for c in checks['check_runs']:
+        patch = c['app']['slug'] == 'codecov' and c['name'].lower() == 'codecov/patch'
+        coverage |= patch
+        skipped_release = (c['app']['slug'] == 'github-actions' and c['check_suite']['id'] == ci_suite
+                           and c['name'] == 'Publish GitHub Release' and c['conclusion'] == 'skipped')
+        no_patch = patch and c['conclusion'] in ('neutral', 'skipped') and unmeasured(number)
+        require(c['head_sha'] == sha and c['status'] == 'completed'
+                and (c['conclusion'] == 'success' or skipped_release or no_patch),
+                f"Unsuccessful check: {c['name']}")
+    combined = api(f'{route}/status?per_page=100')
+    require(combined['sha'] == sha and len(combined['statuses']) == combined['total_count'],
+            'Incomplete commit statuses')
+    for status in combined['statuses']:
+        require(status['state'] == 'success', f"Unsuccessful status: {status['context']}")
+        if status['context'].lower().startswith('codecov/'):
+            target = urlsplit(status['target_url'] or '')
+            require(target.scheme == 'https' and target.hostname in ('codecov.io', 'app.codecov.io'),
+                    'Unexpected Codecov status target')
+            if status['context'].lower() == 'codecov/patch':
+                # Combined statuses omit creator. Authenticate the exact current status,
+                # not an earlier success with the same context on the same commit.
+                detail = next((row for row in pages(f'{route}/statuses') if row['id'] == status['id']), {})
+                require((detail.get('creator') or {}).get('id') == 22429695, 'Unexpected Codecov patch publisher')
+                coverage = True
+    require(coverage or unmeasured(number), 'No Codecov patch evidence for a potentially measured diff')
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    for name in ('pr', 'branch', 'accepted_base', 'reviewed_head'):
+        parser.add_argument(name)
+    args = parser.parse_args(argv)
+    number, branch, base, sha = args.pr, args.branch, args.accepted_base, args.reviewed_head
+    if not re.fullmatch('[1-9][0-9]*', number) or not all(re.fullmatch('[0-9a-f]{40}', s) for s in (sha, base)):
+        parser.error('Provide a positive PR number and two full lowercase commit IDs')
+    if branch.startswith('mission/'):
+        parser.error('Use mission-merge for mission branches')
+    try:
+        identity = mission['check_pr'](None, number, branch, sha)
+        default, current_base, title = identity
+        require(current_base == base, 'Accepted base changed; revalidate integration')
+        require(title.isprintable() and title == title.strip(), 'Malformed squash title')
+        checker = Path(__file__).with_name('check-commits')
+        result = subprocess.run([checker, '--file', '/dev/stdin'], input=title, text=True, capture_output=True)
+        require(result.returncode == 0, 'PR title must be a Conventional Commit squash subject')
+        commit = api(f'{API}/commits/{sha}')
+        require(commit['sha'] == sha and commit['commit']['verification']['verified'] is True,
+                'GitHub has not verified the reviewed commit signature')
+        suites = {file: mission['check_workflow'](file, jobs, branch, number, sha, base, default)['check_suite_id']
+                  for file, jobs in mission['WORKFLOWS'].items()}
+        check_statuses(number, sha, suites['ci.yml'])
+        require(mission['check_pr'](None, number, branch, sha) == identity, 'PR changed during checks')
+        print(f'Verified {mission["REPO"]}#{number} at {sha}; not merged. Squash subject: {title}')
+        return 0
+    except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as exc:
+        print(f'Ship gate blocked: {exc}', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

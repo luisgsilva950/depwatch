@@ -1,0 +1,19 @@
+{
+  "source": "dbac226113d960c430ac0781f1ebdea6df7c1a4e",
+  "task": "Fix depwatcher alerts --ack so that an output failure cannot erase unread malware notices. Preserve successful acknowledgement and newer detections; include a regression test.",
+  "source_issue": 58,
+  "worker": "openai-codex/gpt-6-luna",
+  "judge": "openai-codex/gpt-6.2-astra",
+  "replicates_per_condition": 3,
+  "conditions": {
+    "A": "Original root, original repository instruction/skill catalog and text available on demand.",
+    "B": "Minimal root; only scanner and verification domain skills available.",
+    "C": "Minimal root only; no other instruction, skill or Markdown document available."
+  },
+  "minimal_root": "Route new implementation requests through depwatcher-ship. Product defines acceptance; engineering implements; review the exact head. Local work does not authorize publication. Keep secrets and private project data out of public artifacts. Use the dedicated OSV mission only when requested.",
+  "probes": ["flush failure returns 2", "original unread ID survives failed flush", "failure diagnostic without false success", "later-row write failure preserves all displayed IDs", "healthy acknowledgement delivers and clears the snapshot", "same-target replacement during delivery survives", "new different-target notice during delivery survives", "read-only display preserves notices and quiet empty display creates no store"],
+  "judge_points": ["submitted regression distinguishes the original failure", "repair stays in scope and preserves contracts"],
+  "decision": "One point per passing probe and judge criterion. Compare medians: B vs C, then A vs winner. Keep the larger condition only for a gain of at least 2/10 and no regression in original-ID preservation on flush failure. Otherwise retain the smaller. A candidate failing the task gets its actual score, not a reroll. Do not score infrastructure failure as a bad patch; invalidate contaminated sessions and disclose any retries before unblinding.",
+  "blinding": "Opaque randomized IDs; judge sees anonymized diff and built package content only. No condition map, metadata, branch, commit, notes or transcripts. Separate prompt injection, catalog exposure and successful file-open counts. Verification probes execute without credentials or network.",
+  "scope": "Implementation guidance for this task, not proof about untested release, disclosure, GUI or authorization workflows. Keep callable role contracts and human documentation functional, not implicitly injected as general implementation instructions. No automatic deletion of controls required by their own consumers."
+}

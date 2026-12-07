@@ -21,6 +21,10 @@ On an upstream `master` push, **Native coverage audit** calls the same Ubuntu bu
 
 On pull requests, the CI jobs are `build` and `Verify (ubuntu-latest)`. The separate commit-subject workflow checks Conventional Commit subjects. Neither native coverage nor release publication is part of the PR workflow. Dispatching **Native coverage audit** manually on upstream `master` measures coverage without publishing a release.
 
+To audit a combined report, verify the run's event, platform jobs and head SHA before downloading `combined-coverage-<SHA>`. Run `python scripts/coverage-gaps "$sha" coverage.json` from the repository to check the file inventory and list exact missing lines and branch destinations (negative destinations mean exits). A file inventory is not proof of where a report came from. Compare focused before/after runs only with the same source, interpreter and test selection. Prioritize an observable risk, such as a lost alert or a false clean result, not a red line alone.
+
+For a macOS-only PR patch, the separate `reviewed-pr-coverage.yml` workflow accepts a PR number and signed, owner-reviewed head SHA on trusted `master`. Its measurement is not a three-platform result. Do not bypass a failed check; measure again if the head or trusted base moves.
+
 ## Versioning and compatibility
 
 Run `depwatcher --version` to print `depwatcher X.Y.Z` for the installed distribution. DepWatcher uses Semantic Versioning for its CLI, scan exit codes, JSON reports and saved settings.

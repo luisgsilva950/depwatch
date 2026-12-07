@@ -1,8 +1,6 @@
 # Repository instructions
 
-Before creating a commit or proposing a squash title, follow [the Conventional Commits skill](.agents/skills/conventional-commits/SKILL.md). Use it for every change, including documentation, automation, and releases. Keep unrelated changes out of the commit. Do not bypass a failing commit check.
-
-Apply this policy to new commits only. Never rewrite published history to retrofit commit messages.
+Use [Conventional Commits](.agents/skills/conventional-commits/SKILL.md) for new commits and squash titles. Keep unrelated work separate; never rewrite published history to retrofit a subject.
 
 ## Working on DepWatcher
 
@@ -23,12 +21,4 @@ Before opening an issue, check open and closed issues for overlap. An issue defi
 
 ## Shipping implementations
 
-Route each new implementation through [`depwatcher-ship`](.agents/roles/depwatcher-ship.md): `depwatcher-product` defines the observable acceptance criteria, `depwatcher-engineer` implements them, and product checks the result. Local implementation alone does not authorize publication. When asked to ship, open or reuse a ready PR, have `depwatcher-code-reviewer` review its exact head, and merge into the upstream default branch only after checks and required approvals pass. Report the confirmed PR and merge commit, not just a pushed branch.
-
-In OMP, delegate the request to `depwatcher-ship`, or start it from a trusted checkout with `omp --agent-name depwatcher-ship --append-system-prompt .agents/roles/depwatcher-ship.md 'Ship: <requested change>'`. The OSV discovery mission below retains its dedicated entry point.
-
-## Reviewing the OSV malware mission
-
-Use the [maintainer mission loop](docs/mission.md) to evaluate OSV malware detection. Project agent names must begin with `depwatcher-`. Explorer and coordinator may file distinct evidenced issues in delivery mode. The coordinator assigns an issue to the engineer, independently validates the resulting PR and merges only its reviewed, passing revision. Local and audit-only sessions do not write to GitHub.
-
-Edit the canonical agent profiles in [`.agents/roles/`](.agents/roles/). `.omp/agents` points to that directory for native discovery; do not maintain a second copy.
+Route new implementations through [`depwatcher-ship`](.agents/roles/depwatcher-ship.md). Local implementation does not authorize publication. Use the separate [OSV mission](docs/mission.md) only when requested; audit-only and local missions do not write to GitHub.

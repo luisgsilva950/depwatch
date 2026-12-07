@@ -1,0 +1,10 @@
+{
+  "comparison": "Single exploratory compression check, designed after unblinding A/B/C; not independent confirmation of a general effect. Do not replace the original A/B/C comparison.",
+  "source": "dbac226113d960c430ac0781f1ebdea6df7c1a4e",
+  "arm": "D",
+  "root": "Route new implementations through depwatcher-ship. Local work does not authorize publication; use the OSV mission only when requested. Keep credentials and private project data out of public artifacts. For CLI or menu changes read .agents/skills/depwatch-surfaces/SKILL.md. For tests, coverage, or platform claims read .agents/skills/depwatch-verification/SKILL.md.\n",
+  "text": "Same public docs and callable roles as A at the source revision. Retain only the original depwatch-surfaces and depwatch-verification skills. No benchmark tooling, scores or other new files visible.",
+  "replicates": 3,
+  "method": "Fresh nonempty-context contamination checks, same stateless model/tool restrictions, task, limits, build, eight probes and two-point artifact judge as the primary experiment. New randomized opaque IDs. Ordinary malformed submissions stay in the sample. The judge receives no labels or earlier scores.",
+  "decision": "Adopt D only if 7 minus its median is strictly less than 2 and at least two of its three artifacts pass P2. Otherwise retain A routing and the complete seven-skill catalog, and remove only rules already replaced by verified executable checks. Do not run another treatment to improve this decision."
+}
