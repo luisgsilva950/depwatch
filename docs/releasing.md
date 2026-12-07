@@ -1,0 +1,52 @@
+# Development and releases
+
+## Development
+
+```sh
+uv sync --locked
+make lint                                        # Ruff checks and formatting, read-only
+uv run --locked python -m unittest discover -s tests
+uv build --wheel
+```
+
+The [acceptance tests](../tests/test_acceptance.py) exercise a mixed Python/npm [fixture](../tests/fixtures/monorepo) with controlled pip and OSV responses. They can test malware findings and network failures without downloading or executing a malicious package.
+
+CI runs on branch pushes and on opened, updated, or reopened pull requests, including PRs from forks. Use a fork and open a PR if you do not have write access to this repository. Build and verification jobs use read-only permissions. The release job gets write access after verification on the protected branch.
+
+CI checks Ruff, runs fixture-based tests on Linux and macOS, and checks clean installs of both distribution formats. The desktop smoke check is separate: run `make gui-smoke` in a logged-in macOS desktop session. A successful hosted job with skipped AppKit tests is not evidence that the desktop check passed.
+
+On pull requests, the CI jobs are `build`, `Verify (ubuntu-latest)` and `Verify (macos-latest)`. The separate commit-subject workflow checks Conventional Commit subjects. The release job is intentionally skipped on pull requests.
+
+## Versioning and compatibility
+
+Run `depwatcher --version` to print `depwatcher X.Y.Z` for the installed distribution. DepWatcher uses Semantic Versioning for its CLI, scan exit codes, JSON reports and saved settings.
+
+| Change | Before 1.0 | From 1.0 onward | Examples |
+| --- | --- | --- | --- |
+| Compatible fix | Patch | Patch | Correct help text or restore a documented exit code. |
+| Compatible feature | Minor | Minor | Add an optional CLI flag or an optional JSON field. Readers should ignore unknown fields. |
+| Breaking change | Minor | Major | Remove a flag, change the meaning of a scan exit code, rename a required JSON field or require users to reconfigure a saved schedule. |
+
+The report's `schema_version` tracks the JSON format independently of the package version. Keep it for compatible additions and increment it when an existing reader must change. For saved settings, an upgrade that automatically migrates the target, interval and filters while preserving their meaning is compatible. Document migration steps for breaking changes in the release notes.
+
+### Releases after merge
+
+Every merge into the protected `master` branch triggers a GitHub Release, including documentation changes. Actions builds the wheel and source distribution once, installs both on Linux and macOS, and publishes those files with SHA256SUMS after both jobs pass. The release notes link to the source merge and include the upgrade command. [GitHub Releases](https://github.com/luisgsilva950/depwatcher/releases)
+
+The first release was `v0.5.0`. Actions reads Conventional Commits to choose each subsequent version:
+
+| Merged change | Release bump |
+| --- | --- |
+| `feat:` or `feat(scope):` | Minor |
+| `!` before the colon, or a `BREAKING CHANGE:` or `BREAKING-CHANGE:` footer | Minor before 1.0, major from 1.0 onward. Takes precedence over the type. |
+| `fix:` and other compatible changes, including `docs:` and `ci:` | Patch |
+
+For squash merges, use the conventional PR title as the squash commit title. GitHub can default to the commit title on a single-commit PR, so check the title in the merge dialog. For a merge commit, Actions uses the strongest change in the merged commits and the GitHub merge message. For rebase merges it applies the rebased commits in order and publishes the resulting version for the push.
+
+Normal releases need no version edit. To graduate to 1.0 deliberately, set `[project].version` to `1.0.0` and update `uv.lock` in the PR. An explicit series is a floor for the calculated version. Each tag points to the tested sources with the final version in both files. When stamping is necessary, the tagged commit is a child of the merge and changes only the two version files.
+
+To recover from an interrupted run, use **Re-run failed jobs** on the original CI run. Publication resumes the draft, uploads missing assets and compares previously uploaded files byte for byte. A conflicting tag or differing file fails publication. Fix a published release with a new merge and version.
+
+### Updating the Homebrew formula
+
+Promote a verified release by opening a PR against [`Formula/depwatcher.rb`](../Formula/depwatcher.rb). Point its URL at the published wheel and copy its digest from that release’s `SHA256SUMS`. Compare the tagged `uv.lock` to the formula resources and update wheel URLs and hashes for any changed runtime dependencies, including Cocoa on macOS. The Homebrew workflow installs the candidate and runs the formula tests and audit before promotion. The formula version follows its wheel URL.

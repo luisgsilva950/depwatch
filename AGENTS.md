@@ -18,3 +18,9 @@ Read the skill that matches the change:
 - Versions, tags, PyPI, and Homebrew: [Releases](.agents/skills/depwatch-release/SKILL.md).
 
 Before opening an issue, check open and closed issues for overlap. An issue defines intended behavior, not shipped functionality. When claiming support, identify the version, platform, and check that demonstrated it.
+
+## Reviewing the OSV malware mission
+
+Use the [maintainer mission loop](docs/mission.md) to evaluate OSV malware detection. Project agent names must begin with `depwatcher-`. Explorer and coordinator may file distinct evidenced issues in delivery mode. The coordinator assigns an issue to the engineer, independently validates the resulting PR and merges only its reviewed, passing revision. Local and audit-only sessions do not write to GitHub.
+
+Edit the canonical agent profiles in [`.agents/roles/`](.agents/roles/). `.omp/agents` points to that directory for native discovery; do not maintain a second copy.
