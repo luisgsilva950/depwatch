@@ -1,9 +1,11 @@
 name: CI
 on:
   push:
-    branches: ['**']
+    # master runs these same jobs inside the native coverage and release workflow.
+    branches-ignore: [master]
   pull_request:
     types: [opened, synchronize, reopened]
+  workflow_call:
 
 permissions:
   contents: read
@@ -83,35 +85,12 @@ jobs:
           test "$(uv version --short)" = "$VERSION"
           scripts/check-distributions release/dist
       - name: Upload coverage to Codecov
-        # Upload from the PR check itself, then publish the actual default-branch result after merge.
-        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+        # The default branch publishes the native union, not this Ubuntu-only report.
+        if: github.event_name == 'pull_request'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: ${{ runner.temp }}/coverage.xml
           disable_search: true
           plugins: noop
           fail_ci_if_error: true
-          token: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.CODECOV_TOKEN || '' }}
-
-  publish:
-    name: Publish GitHub Release
-    needs: [build, verify]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: release-${{ github.sha }}
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          name: distributions
-          path: release
-      - name: Publish verified files
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/publish-release
+          token: ${{ github.event.pull_request.head.repo.full_name == github.repository && secrets.CODECOV_TOKEN || '' }}

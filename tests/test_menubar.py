@@ -303,8 +303,13 @@ class MenuIntegration(unittest.TestCase):
                         self.assertEqual(alert.informativeText(), r'scan\nunavailable')
                         self.assertEqual(alert.buttons()[0].title(), 'OK')
                         self.assertTrue(controller.run_now.isEnabled())
+                    window = controller.item.button().window()
+                    self.assertTrue(window.isVisible())
+                    self.assertTrue(controller.notice_timer.isValid())
                 finally:
                     controller.close()
+                self.assertFalse(window.isVisible())
+                self.assertFalse(controller.notice_timer.isValid())
 
     def test_latest_report_opens_only_the_saved_file_or_explains_failure(self):
         ui = import_module('depwatcher.menubar')

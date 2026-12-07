@@ -1,13 +1,19 @@
 name: Native coverage audit
-on: workflow_dispatch
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
 permissions:
   contents: read
 
 jobs:
+  verify-distributions:
+    if: github.event_name == 'push' && !github.event.deleted
+    uses: ./.github/workflows/ci.yml
+
   measure:
-    # Dispatch is already restricted to users with repository write access. Only
-    # run the default branch; never execute a caller-supplied checkout or SHA.
-    if: github.ref == 'refs/heads/master' && github.repository == 'luisgsilva950/depwatcher'
+    # Only measure the upstream default branch, never a PR or caller-supplied SHA.
+    if: github.ref == 'refs/heads/master' && github.repository == 'luisgsilva950/depwatcher' && github.event.deleted != true
     strategy:
       fail-fast: false
       matrix:
@@ -41,6 +47,7 @@ jobs:
           name: native-${{ github.sha }}-${{ matrix.os }}
           path: coverage-data.${{ matrix.os }}
           if-no-files-found: error
+          overwrite: true
 
   report:
     needs: measure
@@ -74,6 +81,7 @@ jobs:
             coverage.json
             coverage.xml
           if-no-files-found: error
+          overwrite: true
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
         with:
           files: coverage.xml
@@ -83,3 +91,26 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
       - name: Require no missing statements or branch outcomes (no rounding)
         run: jq -e '.meta.branch_coverage and (.totals.num_statements > 0) and (.totals.num_branches > 0) and (.totals.missing_lines == 0) and (.totals.missing_branches == 0)' coverage.json
+
+  publish:
+    name: Publish GitHub Release
+    needs: [verify-distributions, report]
+    if: github.event_name == 'push' && github.repository == 'luisgsilva950/depwatcher' && github.event.deleted != true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: distributions
+          path: release
+      - name: Publish verified files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-release

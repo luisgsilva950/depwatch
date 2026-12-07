@@ -15,9 +15,11 @@ CI runs on branch pushes and on opened, updated, or reopened pull requests, incl
 
 CI checks Ruff, runs fixture-based tests, and checks clean installs of both distribution formats on Ubuntu. The desktop smoke check is separate: run `make gui-smoke` in a logged-in macOS desktop session. A successful hosted job with skipped AppKit tests is not evidence that the desktop check passed.
 
-The Ubuntu test run measures executable lines and branch outcomes for all of `src/depwatcher`, including modules not imported on Linux. Download **python-coverage** from the Actions run for its Cobertura XML. Pull requests upload the report to [Codecov](https://app.codecov.io/gh/luisgsilva950/depwatcher); pushes to `master` publish the merged result. Configure the repository's Codecov upload token as the Actions secret `CODECOV_TOKEN`. Public fork PRs upload without that secret. A rejected upload fails the uploading job. An Ubuntu report alone does not establish 100% cross-platform coverage ([#18](https://github.com/luisgsilva950/depwatcher/issues/18)).
+Pull requests upload Ubuntu coverage to [Codecov](https://app.codecov.io/gh/luisgsilva950/depwatcher). The **python-coverage** artifact is the Ubuntu Cobertura report, including modules Linux did not import. Public fork PRs upload without a secret.
 
-On pull requests, the CI jobs are `build` and `Verify (ubuntu-latest)`. The separate commit-subject workflow checks Conventional Commit subjects. The release job is intentionally skipped on pull requests.
+On an upstream `master` push, **Native coverage audit** calls the same Ubuntu build and verification jobs and publishes a single combined coverage report from Linux, macOS (including the desktop and launchd tests), and Windows for that commit. Download **combined-coverage-&lt;full SHA&gt;** from that run for the JSON with exact missing lines and branch outcomes. Release publication requires verified distributions, all three datasets, a successful Codecov upload using `CODECOV_TOKEN`, and zero missing statements and branch outcomes, without rounding ([#18](https://github.com/luisgsilva950/depwatcher/issues/18)).
+
+On pull requests, the CI jobs are `build` and `Verify (ubuntu-latest)`. The separate commit-subject workflow checks Conventional Commit subjects. Neither native coverage nor release publication is part of the PR workflow. Dispatching **Native coverage audit** manually on upstream `master` measures coverage without publishing a release.
 
 ## Versioning and compatibility
 
@@ -47,7 +49,7 @@ For squash merges, use the conventional PR title as the squash commit title. Git
 
 Normal releases need no version edit. To graduate to 1.0 deliberately, set `[project].version` to `1.0.0` and update `uv.lock` in the PR. An explicit series is a floor for the calculated version. Each tag points to the tested sources with the final version in both files. When stamping is necessary, the tagged commit is a child of the merge and changes only the two version files.
 
-To recover from an interrupted run, use **Re-run failed jobs** on the original CI run. Publication resumes the draft, uploads missing assets and compares previously uploaded files byte for byte. A conflicting tag or differing file fails publication. Fix a published release with a new merge and version.
+To recover from an interrupted release, use **Re-run failed jobs** on the original `master` push run of **Native coverage audit**. Publication resumes the draft, uploads missing assets and compares previously uploaded files byte for byte. A conflicting tag or differing file fails publication. Fix a published release with a new merge and version.
 
 ### Updating the Homebrew formula
 
