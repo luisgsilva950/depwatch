@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Resolve the immutable validation artifact of one successful trusted run attempt."""
+
+import json
+import os
+import re
+import runpy
+from pathlib import Path
+
+mission = runpy.run_path(str(Path(__file__).with_name('mission-merge')))
+REPO = mission['REPO']
+WORKFLOW = 'reviewed-pr-coverage.yml'
+
+
+def resolve(run, trusted_sha, api):
+    route = f'repos/{REPO}/actions'
+    if not (
+        run['event'] == 'workflow_dispatch'
+        and run['conclusion'] == 'success'
+        and run['head_branch'] == 'master'
+        and run['head_sha'] == trusted_sha
+        and run['head_repository']['full_name'] == REPO
+        and run['path'] == f'.github/workflows/{WORKFLOW}'
+        and run['workflow_id'] == api(f'{route}/workflows/{WORKFLOW}')['id']
+    ):
+        raise ValueError(
+            'Not a successful measurement dispatched from this trusted master revision'
+        )
+    title = re.fullmatch(
+        r'Reviewed coverage PR ([1-9][0-9]*) at ([a-f0-9]{40})', run['display_title']
+    )
+    if not title:
+        raise ValueError('Missing exact PR and reviewed SHA')
+    pr, sha = title.groups()
+    attempt = run['run_attempt']
+    jobs = api(f'{route}/runs/{run["id"]}/attempts/{attempt}/jobs?per_page=100')
+    if (
+        jobs['total_count'] != 3
+        or len(jobs['jobs']) != 3
+        or {j['name'] for j in jobs['jobs']} != {'authorize', 'measure', 'validate'}
+        or any(j['conclusion'] != 'success' for j in jobs['jobs'])
+    ):
+        raise ValueError('Required attempt jobs did not all succeed')
+    validator = next(j for j in jobs['jobs'] if j['name'] == 'validate')
+    ids = [
+        m[1]
+        for s in validator['steps']
+        if s['conclusion'] == 'success'
+        and (m := re.fullmatch(r'Validated XML artifact ([1-9][0-9]*)', s['name']))
+    ]
+    if len(ids) != 1:
+        raise ValueError('Missing or ambiguous validator artifact receipt')
+    artifact = api(f'{route}/artifacts/{ids[0]}')
+    if (
+        str(artifact['id']) != ids[0]
+        or artifact['expired']
+        or artifact['workflow_run']['id'] != run['id']
+        or artifact['name'] != f'validated-{attempt}-{sha}'
+    ):
+        raise ValueError('Artifact identity does not match the validated run')
+    return pr, sha, ids[0]
+
+
+if __name__ == '__main__':
+    event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+    pr, sha, artifact = resolve(event['workflow_run'], os.environ['GITHUB_SHA'], mission['api'])
+    print(f'pr={pr}\nsha={sha}\nartifact={artifact}')
