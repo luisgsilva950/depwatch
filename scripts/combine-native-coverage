@@ -1,0 +1,33 @@
+"""Combine this run's three branch datasets or fail before publishing any result."""
+
+import sys
+from pathlib import Path
+
+from coverage import CoverageData
+
+
+def combine(directory, *, source=Path('src/depwatcher'), output=Path('.coverage')):
+    expected = {p.as_posix() for p in source.rglob('*.py')}
+    inputs = []
+    for runner in ('ubuntu', 'macos', 'windows'):
+        path = directory / f'coverage-data.{runner}-latest'
+        if not path.is_file():
+            raise ValueError(f'{runner}: missing coverage database')
+        data = CoverageData(basename=path)
+        data.read()
+        files = data.measured_files()
+        if {name.replace('\\', '/') for name in files} != expected:
+            raise ValueError(f'{runner}: file inventory does not match the source checkout')
+        if not data.has_arcs() or not any(data.arcs(name) for name in files):
+            raise ValueError(f'{runner}: no first-party branch data')
+        inputs.append(data)
+    if output.exists():
+        raise ValueError(f'Refusing to append to an existing measurement: {output}')
+    result = CoverageData(basename=output)
+    for data in inputs:
+        result.update(data, map_path=lambda name: name.replace('\\', '/'))
+    result.write()
+
+
+if __name__ == '__main__':
+    combine(Path(sys.argv[1]))

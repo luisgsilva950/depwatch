@@ -24,7 +24,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: '0.13.0'
-          python-version: '3.14'
+          # Exercise the supported tomli fallback on 3.10, not only stdlib tomllib.
+          python-version: ${{ matrix.os == 'ubuntu-latest' && '3.10' || '3.14' }}
           enable-cache: false
       - run: uv sync --locked
       - name: Require native desktop and isolated launchd session on macOS
@@ -62,7 +63,7 @@ jobs:
       - name: Combine all three required datasets from this run
         run: |
           uv sync --locked
-          uv run --locked coverage combine --keep raw/coverage-data.{ubuntu,macos,windows}-latest
+          uv run --locked python scripts/combine-native-coverage raw
           uv run --locked coverage report -m
           uv run --locked coverage json -o coverage.json
           uv run --locked coverage xml -o coverage.xml

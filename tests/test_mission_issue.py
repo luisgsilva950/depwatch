@@ -1,6 +1,8 @@
 import json
+import os
 import runpy
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -54,11 +56,14 @@ class IssueFilingTests(unittest.TestCase):
 
     def test_refuses_to_file_outside_delivery_mode(self):
         result = subprocess.run(
-            [str(FILE), 'first', 'Public case'],
+            [sys.executable, str(FILE), 'first', 'Public case'],
             input='Public evidence',
             capture_output=True,
             text=True,
-            env={'DEPWATCHER_MISSION_MODE': 'local'},
+            env={
+                **({'SystemRoot': os.environ['SystemRoot']} if os.name == 'nt' else {}),
+                'DEPWATCHER_MISSION_MODE': 'local',
+            },
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('--deliver', result.stderr)
