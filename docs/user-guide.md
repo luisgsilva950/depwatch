@@ -208,8 +208,14 @@ Alternatively, with Zsh completion initialized, `source <(depwatcher --zsh-plugi
 
 Run `depwatcher news` or choose **Security news…** in the macOS shield menu to read advisories published today in your local time zone. Both use the [GitHub global security advisories API](https://docs.github.com/en/rest/security-advisories/global-advisories) across the ecosystems in its reviewed and malware feeds. The digest groups shared advisory identifiers and reports partial coverage if either feed fails. Use **Refresh** in the window or rerun the command to update. Reading news does not require a project.
 
+An advisory is highlighted if **any one affected package** has **more than 1,000,000 downloads in the last 30 days**, counting all of that package's versions. Exactly 1,000,000 is not enough. Counts are not added across packages, and a shared advisory appears only once. The digest shows the package and its count so you can see why it qualified.
+
+DepWatcher looks up public advisory package names using [npm download counts](https://github.com/npm/registry/blob/main/docs/download-counts.md) and [PyPI Stats](https://pypistats.org/api/). If a registry has no supported 30-day metric or its lookup fails, the count is **downloads unavailable**, not zero. The advisory stays in **Other advisories** unless another affected package qualifies. Lifetime counts are never substituted.
+
+Run `depwatcher news --all` for the other advisories, or use the **Show … other advisories** checkbox in the window. Expanding and collapsing use the digest already loaded; only **Refresh** fetches an update. No highlights does not mean no advisories. These sections affect news only: project scans and malware alerts are never filtered by package popularity.
+
 The CLI and macOS menu show dates and times in the machine’s time zone, including the offset or abbreviation in effect when the event occurred. Saved timestamps and JSON output retain their ISO 8601 format.
 
-The macOS window below shows a demo digest with one vulnerability and one malicious package. Each entry includes the affected package, publication time, severity and advisory link.
+The screenshot uses fictional package names, advisories and download counts to demonstrate the cutoff.
 
-<img src="images/daily-news.png" width="680" alt="Security news window with complete feed coverage, a high-severity vulnerability in demo-client and a malicious package advisory for demo-helper with unknown severity.">
+<img src="images/daily-news.png" width="680" alt="Example digest with a 1,000,001-download highlight and one other advisory available on demand">

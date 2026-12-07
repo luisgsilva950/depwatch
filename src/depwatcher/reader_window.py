@@ -37,3 +37,15 @@ class ReaderWindow:
     def open(self):
         A.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
         self.window.makeKeyAndOrderFront_(None)
+
+
+class NewsWindow(ReaderWindow):
+    def __init__(self, target):
+        super().__init__('Security news', target, 'refreshNews:')
+        self.other = A.NSButton.checkboxWithTitle_target_action_(
+            'Show 0 other advisories', target, 'toggleNews:'
+        )
+        self.other.setFrame_(NSMakeRect(16, 448, 300, 30))
+        self.other.setAutoresizingMask_(A.NSViewMinYMargin)
+        self.other.setHidden_(True)
+        self.window.contentView().addSubview_(self.other)

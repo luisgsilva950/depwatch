@@ -6,6 +6,7 @@ import time
 import unittest
 from importlib import import_module
 from pathlib import Path
+from threading import Event
 from unittest.mock import Mock, patch
 
 
@@ -83,13 +84,70 @@ class OverviewWindow(unittest.TestCase):
             capture('overview-history.png')
             schedule.run.assert_not_called()
             store.acknowledge.assert_not_called()
-            with patch.object(
-                ui.news, 'digest', return_value=('Demo advisory · coverage partial', False)
-            ):
-                controller.showNews_(None)
-                wait_until(lambda: controller.news_window.refresh.isEnabled())
-                self.assertEqual(
-                    controller.news_window.text.string(), 'Demo advisory · coverage partial'
+
+            def sample(complete, count, heading):
+                result = Mock(complete=complete, other_count=count)
+                result.render.side_effect = lambda *, show_all: (
+                    heading + ('\nLower-priority advisory' if show_all else '')
                 )
+                return result
+
+            full = sample(True, 2, 'Highlighted advisory')
+            partial = sample(False, 1, 'Coverage partial')
+            failed = sample(False, 0, 'Feed unavailable')
+            started, release = Event(), Event()
+            results = iter((full, partial, failed))
+
+            def get_digest(day):
+                result = next(results)
+                if result is partial:
+                    started.set()
+                    release.wait()
+                return result
+
+            with patch.object(ui.news, 'digest', side_effect=get_digest) as fetch:
+                controller.showNews_(None)
+                reader = controller.news_window
+                wait_until(reader.refresh.isEnabled)
+                self.assertFalse(reader.other.isHidden())
+                self.assertTrue(reader.other.isEnabled())
+                self.assertEqual(reader.other.title(), 'Show 2 other advisories')
+                self.assertEqual(reader.text.string(), 'Highlighted advisory')
+                reader.other.performClick_(None)
+                self.assertIn('Lower-priority advisory', reader.text.string())
+                reader.other.performClick_(None)
+                self.assertEqual(reader.text.string(), 'Highlighted advisory')
+                fetch.assert_called_once()
+
+                reader.other.performClick_(None)
+                last_good = ui.local_timestamp(controller.last_news_refresh)
+                try:
+                    reader.refresh.performClick_(None)
+                    wait_until(started.is_set)
+                    self.assertFalse(reader.other.isEnabled())
+                finally:
+                    release.set()
+                wait_until(reader.refresh.isEnabled)
+                self.assertEqual(reader.other.title(), 'Show 1 other advisory')
+                stamp = f'Last successful refresh: {last_good}'
+                self.assertIn('Coverage partial\nLower-priority advisory', reader.text.string())
+                self.assertIn(stamp, reader.text.string())
+                reader.other.performClick_(None)
+                self.assertNotIn('Lower-priority advisory', reader.text.string())
+                self.assertIn(stamp, reader.text.string())
+                self.assertEqual(fetch.call_count, 2)
+
+                reader.other.performClick_(None)
+                reader.window.close()
+                controller.showNews_(None)
+                wait_until(reader.refresh.isEnabled)
+                self.assertTrue(reader.window.isVisible())
+                self.assertTrue(reader.other.isHidden())
+                self.assertFalse(reader.other.isEnabled())
+                self.assertIn('Feed unavailable', reader.text.string())
+                self.assertNotIn('Lower-priority advisory', reader.text.string())
+                self.assertIn(stamp, reader.text.string())
+                self.assertEqual(fetch.call_count, 3)
+                reader.window.close()
         finally:
             controller.close()

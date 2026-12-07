@@ -71,9 +71,9 @@ Start the menu with `depwatcher menubar --background`. Click the shield-and-eye 
 
 <img src="docs/images/overview/overview-history.png" width="680" alt="Scan overview for sample-project: an hourly schedule, one target awaiting review and five timestamped scan results">
 
-**Daily security news.** Choose **Security news…** or run `depwatcher news` to read advisories published today in your local time zone. This is a [GitHub Advisory Database digest](docs/user-guide.md#daily-security-news), not a scan of your dependencies. The capture shows two fictional advisories: one vulnerability and one malicious package.
+**Daily security news.** Choose **Security news…** or run `depwatcher news` for today's advisories affecting a package with **more than 1 million downloads in the last 30 days**. Advisories below the cutoff or without download data are still available in the window or with `depwatcher news --all`. This [news filter](docs/user-guide.md#daily-security-news) never suppresses project malware alerts.
 
-<img src="docs/images/daily-news.png" width="680" alt="Security news: feed coverage and refresh time, followed by a demo-client vulnerability and a demo-helper malware advisory">
+<img src="docs/images/daily-news.png" width="680" alt="Example digest: a package with 1,000,001 downloads in 30 days is highlighted; one other advisory can be expanded">
 
 ## For maintainers
 
