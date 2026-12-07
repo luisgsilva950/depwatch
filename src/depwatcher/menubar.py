@@ -98,7 +98,6 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         self.snapshot = None
         self.error = None
         self.working = None
-        self.worker = None
         self.closing = False
 
         self.bar = A.NSStatusBar.systemStatusBar()
@@ -427,8 +426,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         self.notice_timer.invalidate()
         self.bar.removeStatusItem_(self.item)
         # Finish an explicitly requested write or scan after removing the menu.
-        if self.worker:
-            self.worker.join()
+        self.worker.join()
 
 
 def main() -> int:

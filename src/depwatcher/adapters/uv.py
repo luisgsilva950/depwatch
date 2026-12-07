@@ -70,15 +70,14 @@ def _inventory(graph, lock):
     def occurrence(parent, key, i):
         name, version, source, _ = packages[i]
         public = source in _PUBLIC and version is not None
-        if key not in graph.nodes:
-            graph.node(
-                key,
-                f'{name}@{version}' if version else name,
-                Coord('PyPI', name, version) if public else None,
-            )
-            if not public and i not in workspace:
-                graph.skip('Private, direct or unverified uv dependency.', package=name)
-            pending.append((key, i))
+        graph.node(
+            key,
+            f'{name}@{version}' if version else name,
+            Coord('PyPI', name, version) if public else None,
+        )
+        if not public and i not in workspace:
+            graph.skip('Private, direct or unverified uv dependency.', package=name)
+        pending.append((key, i))
         graph.edge(parent, key)
 
     for i in sorted(workspace):
