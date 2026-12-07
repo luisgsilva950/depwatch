@@ -1,4 +1,5 @@
 name: Reviewed PR macOS coverage
+run-name: Reviewed coverage PR ${{ inputs.pr }} at ${{ inputs.sha }}
 on:
   workflow_dispatch:
     inputs:
@@ -100,60 +101,8 @@ jobs:
           name: validated-${{ github.run_attempt }}-${{ inputs.sha }}
           path: ${{ runner.temp }}/coverage.xml
           if-no-files-found: error
-    outputs:
-      artifact: ${{ steps.artifact.outputs.artifact-id }}
-
-  publication-policy:
-    needs: validate
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      deployments: read
-    steps:
-      - name: Require an existing environment restricted exclusively to the master branch
+      - name: Validated XML artifact ${{ steps.artifact.outputs.artifact-id }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          URL: ${{ steps.artifact.outputs.artifact-url }}
         run: |
-          api="repos/$GITHUB_REPOSITORY/environments/codecov-pr-publisher"
-          gh api "$api" | jq -e '.deployment_branch_policy | .custom_branch_policies == true and .protected_branches == false'
-          gh api "$api/deployment-branch-policies" | jq -e '.total_count == 1 and .branch_policies[0].name == "master" and .branch_policies[0].type == "branch"'
-
-  publish:
-    needs: [validate, publication-policy]
-    environment: codecov-pr-publisher
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          artifact-ids: ${{ needs.validate.outputs.artifact }}
-          path: ${{ runner.temp }}/reviewed-macos
-          merge-multiple: true
-      - name: Recheck the receipt and required publication inputs
-        id: head
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          test -s "$RUNNER_TEMP/reviewed-macos/coverage.xml"
-          branch=$(python3 scripts/coverage-pr-head "$PR" "$SHA")
-          echo "branch=$branch" >> "$GITHUB_OUTPUT"
-      - name: Require the environment upload credential
-        env:
-          UPLOAD_TOKEN: ${{ secrets.PR_COVERAGE_UPLOAD_TOKEN }}
-        run: test -n "$UPLOAD_TOKEN"
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
-        with:
-          files: ${{ runner.temp }}/reviewed-macos/coverage.xml
-          disable_search: true
-          plugins: noop
-          fail_ci_if_error: true
-          override_commit: ${{ inputs.sha }}
-          override_pr: ${{ inputs.pr }}
-          override_branch: ${{ steps.head.outputs.branch }}
-          token: ${{ secrets.PR_COVERAGE_UPLOAD_TOKEN }}
+          printf 'Validated report: %s\n' "$URL" >> "$GITHUB_STEP_SUMMARY"

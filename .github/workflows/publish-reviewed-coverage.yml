@@ -1,0 +1,57 @@
+name: Publish reviewed macOS coverage
+on:
+  workflow_run:
+    workflows: [Reviewed PR macOS coverage]
+    branches: [master]
+    types: [completed]
+permissions: {}
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'luisgsilva950/depwatcher' &&
+      github.ref == 'refs/heads/master' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      # workflow_run uses the default branch's workflow and checkout, never the PR head.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/coverage-pr-artifact >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          artifact-ids: ${{ steps.evidence.outputs.artifact }}
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          path: ${{ runner.temp }}/verified-coverage
+          merge-multiple: true
+      - id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.evidence.outputs.pr }}
+          SHA: ${{ steps.evidence.outputs.sha }}
+        run: |
+          test -s "$RUNNER_TEMP/verified-coverage/coverage.xml"
+          branch=$(python3 scripts/coverage-pr-head "$PR" "$SHA")
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
+        with:
+          files: ${{ runner.temp }}/verified-coverage/coverage.xml
+          disable_search: true
+          plugins: noop
+          fail_ci_if_error: true
+          override_commit: ${{ steps.evidence.outputs.sha }}
+          override_pr: ${{ steps.evidence.outputs.pr }}
+          override_branch: ${{ steps.head.outputs.branch }}
+          token: ${{ secrets.CODECOV_TOKEN }}

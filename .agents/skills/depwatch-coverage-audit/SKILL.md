@@ -27,7 +27,7 @@ For a maintainer-authorized combined measurement, dispatch `gh workflow run nati
 
 If an open upstream PR needs macOS evidence for its patch check, wait for a signed head and the owner's exact-head project reviewer PASS. From the trusted workflow on `master`, dispatch `gh workflow run reviewed-pr-coverage.yml --ref master -f pr=NUMBER -f sha=FULL_HEAD_SHA`. This adds a macOS measurement to that PR only; it does not establish combined project coverage. A changed head needs a new review and dispatch.
 
-This supplement runs trusted master tests and tooling against only the reviewed Git tree's package sources. A separate runner rebuilds XML from raw branch data and verifies the inventory and run context. It does not run new tests from the PR or independently attest every instruction inside the measured process. Publishing requires the existing `codecov-pr-publisher` Environment restricted to the `master` branch only, with `PR_COVERAGE_UPLOAD_TOKEN` stored **only in that Environment**. Without that policy, inspect the validated artifact; do not bypass the patch check.
+This supplement runs trusted master tests against only the reviewed package sources. A second runner rebuilds the XML from raw branch data and checks the full Git inventory. A `workflow_run` publisher on the default branch accepts only the successful validation job's immutable artifact ID for that exact run attempt. It rechecks the signed head and review, then uses the same `CODECOV_TOKEN` as normal CI. No PR code executes in the publisher. No extra Environment or token is required. If master or the PR moves before publication, start a new measurement; never bypass the patch check.
 
 ## Turn missing outcomes into work
 
