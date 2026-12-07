@@ -1,0 +1,169 @@
+import io
+import json
+import os
+import tempfile
+import unittest
+from datetime import date, timedelta
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.parse import unquote
+
+from depwatcher import downloads
+
+TODAY = date(2026, 3, 1)
+DAYS = [(TODAY - timedelta(days=i)).isoformat() for i in range(30, 0, -1)]
+
+
+def npm(name, count=10):
+    return {'package': name, 'downloads': count, 'start': DAYS[0], 'end': DAYS[-1]}
+
+
+def pypi(name):
+    rows = [{'date': d, 'downloads': i, 'category': 'without_mirrors'} for i, d in enumerate(DAYS)]
+    return {'package': name, 'type': 'overall_downloads', 'data': rows}
+
+
+def response(data):
+    return io.BytesIO(json.dumps(data).encode())
+
+
+class DownloadCounts(unittest.TestCase):
+    def setUp(self):
+        directory = self.enter(tempfile.TemporaryDirectory())
+        self.enter(patch.dict(os.environ, {'XDG_CACHE_HOME': directory}))
+        self.clock = self.enter(patch.object(downloads, '_today', return_value=TODAY))
+        self.http = self.enter(patch.object(downloads, 'urlopen'))
+
+    def enter(self, context):
+        result = context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
+        return result
+
+    def test_scoped_identity_and_bulk_limit(self):
+        keys = {('npm', f'pkg-{i}') for i in range(129)} | {('npm', '@org/pkg')}
+        batches = []
+
+        def serve(request, timeout):
+            self.assertGreater(timeout, 0)
+            self.assertLessEqual(timeout, 2)
+            path = request.full_url.removeprefix(
+                'https://api.npmjs.org/downloads/point/last-month/'
+            )
+            names = [unquote(n) for n in path.split(',')]
+            if '@org/pkg' in names:
+                self.assertEqual(path, '%40org%2Fpkg')
+            batches.append(len(names))
+            return response(npm(names[0]) if len(names) == 1 else {n: npm(n) for n in names})
+
+        self.http.side_effect = serve
+        self.assertEqual(downloads.monthly_downloads(keys), dict.fromkeys(keys, 10))
+        self.assertEqual(sorted(batches), [1, 1, 128])
+
+    def test_invalid_identifiers_do_not_leave_process(self):
+        keys = {
+            ('npm', '../pkg'),
+            ('npm', '@org/../pkg'),
+            ('npm', '@org/pkg?token'),
+            ('npm', 'a,b'),
+            ('npm', 'node_modules'),
+            ('npm', '@user/pkg@1'),
+            ('pip', '__all__'),
+            ('pip', 'a%2fb'),
+            ('pip', 'ä'),
+            ('pip', 'url\n'),
+            ('pip', 'requests[extra]'),
+            ('maven', 'requests'),
+            ('cargo', 'requests'),
+        }
+        self.assertEqual(downloads.monthly_downloads(keys), {})
+        self.http.assert_not_called()
+
+    def test_bulk_rows_are_independent_and_bound_to_requested_period(self):
+        data = {
+            'wrong': npm('different', 1000001),
+            'negative': npm('negative', -1),
+            'boolean': npm('boolean', True),
+            'fraction': npm('fraction', 1.5),
+            'string': npm('string', '1000001'),
+            'zero': npm('zero', 0),
+            'old': dict(npm('old'), end='2020-02-01'),
+            'long': dict(npm('long'), start='2020-01-01'),
+            'error': None,
+            'unrequested': npm('unrequested', 42),
+        }
+        keys = {('npm', n) for n in data if n != 'unrequested'} | {('npm', 'missing')}
+        self.http.return_value = response(data)
+        self.assertEqual(downloads.monthly_downloads(keys), {('npm', 'zero'): 0})
+
+    def test_pypi_uses_complete_nonmirror_days_and_reuses_daily_cache(self):
+        data = pypi('some-pkg')
+        data['data'] += [
+            {'date': DAYS[-1], 'category': 'with_mirrors', 'downloads': 900},
+            {'date': '2026-01-01', 'category': 'without_mirrors', 'downloads': 900},
+        ]
+        self.http.return_value = response(data)
+        keys = {('pip', 'Some.Pkg'), ('pip', 'some__PKG')}
+        result = dict.fromkeys(keys, sum(range(30)))
+        self.assertEqual(downloads.monthly_downloads(keys), result)
+        self.assertEqual(downloads.monthly_downloads(keys), result)
+        self.assertEqual(self.http.call_count, 1)
+        self.assertEqual(
+            self.http.call_args.args[0].full_url,
+            'https://pypistats.org/api/packages/some-pkg/overall?mirrors=false',
+        )
+        self.clock.return_value += timedelta(days=1)
+        self.http.side_effect = TimeoutError()
+        self.assertEqual(downloads.monthly_downloads(keys), {})
+        self.assertEqual(self.http.call_count, 2)
+
+    def test_pypi_rejects_incomplete_ambiguous_or_malformed_series(self):
+        valid = pypi('widget')
+        rows = valid['data']
+        for invalid in (
+            dict(valid, package='other'),
+            dict(valid, type='recent_downloads'),
+            dict(valid, data=rows[:-1]),
+            dict(valid, data=rows + rows[:1]),
+            dict(valid, data=[dict(rows[0], downloads=-1), *rows[1:]]),
+            dict(valid, data=[dict(rows[0], downloads=True), *rows[1:]]),
+            dict(valid, data=[dict(rows[0], category='with_mirrors'), *rows[1:]]),
+        ):
+            with self.subTest(invalid=invalid):
+                self.http.return_value = response(invalid)
+                self.assertEqual(downloads.monthly_downloads({('pip', 'widget')}), {})
+
+    def test_rate_limit_persists_without_suppressing_other_provider(self):
+        self.http.side_effect = [
+            HTTPError('https://api.npmjs.org', 429, '', {'Retry-After': '600'}, None),
+            response(pypi('same')),
+        ]
+        keys = {('npm', '@a/same'), ('npm', '@b/same'), ('pip', 'same')}
+        expected = {('pip', 'same'): sum(range(30))}
+        self.assertEqual(downloads.monthly_downloads(keys), expected)
+        self.assertEqual(downloads.monthly_downloads(keys), expected)
+        self.assertEqual(self.http.call_count, 2)
+
+    def test_outage_short_circuits_and_does_not_cache_a_zero(self):
+        keys = {('pip', 'a'), ('pip', 'b')}
+        self.http.side_effect = [
+            TimeoutError(),
+            io.BytesIO(b'not json'),
+            response(pypi('a')),
+            HTTPError('', 404, '', {}, None),
+        ]
+        self.assertEqual(downloads.monthly_downloads(keys), {})
+        self.assertEqual(downloads.monthly_downloads(keys), {})
+        self.assertEqual(downloads.monthly_downloads(keys), {('pip', 'a'): sum(range(30))})
+
+    def test_budget_does_not_turn_unmeasured_packages_into_zeroes(self):
+        keys = {('pip', f'pkg-{i:02}') for i in range(20)}
+        self.http.side_effect = lambda req, timeout: response(pypi(req.full_url.split('/')[-2]))
+        with patch.object(downloads, '_REQUESTS_PER_PROVIDER', 2):
+            self.assertEqual(
+                downloads.monthly_downloads(keys),
+                {
+                    ('pip', 'pkg-00'): sum(range(30)),
+                    ('pip', 'pkg-01'): sum(range(30)),
+                },
+            )
+        self.assertEqual(self.http.call_count, 2)

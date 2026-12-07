@@ -10,6 +10,11 @@ from depwatcher.cli import main
 
 
 class DailyNews(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(news, 'monthly_downloads', return_value={})
+        self.downloads = patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_local_day_dedup_and_partial_results(self):
         zone = ZoneInfo('America/New_York')
         day = date(2026, 3, 8)
@@ -71,43 +76,79 @@ class DailyNews(unittest.TestCase):
         def feed(kind, start, end):
             cases = (
                 [
-                    ('react', 'pip', 'wrong-ecosystem', []),
-                    ('react-dom', 'npm', 'prefix', []),
-                    ('@other/core', 'npm', 'wrong-scope', []),
-                    ('Rails', 'rubygems', 'wrong-case', []),
-                    ('Scikit_.Learn', 'pip', 'normalized', []),
-                    ('@angular/core', 'npm', 'scoped', []),
-                    ('rails', 'rubygems', 'gem', []),
+                    ('react', 'npm', 'below-cutoff', []),
+                    ('equal', 'npm', 'at-cutoff', []),
+                    ('obscure', 'pip', 'wrong-ecosystem', []),
                     ('unknown', 'npm', 'latest', ['alias-a']),
-                    ('Django', 'pip', 'earlier', ['alias-b']),
+                    ('obscure', 'npm', 'earlier', ['alias-b']),
+                    ('unsupported', 'other', 'unsupported-id', []),
+                    (['malformed'], 'npm', 'malformed-id', []),
                 ]
                 if kind == 'reviewed'
                 else [('unknown', 'npm', 'bridge', ['alias-a', 'alias-b'])]
             )
             for offset, (name, eco, ident, aliases) in enumerate(cases):
+                packages = [{'package': {'ecosystem': eco, 'name': name}}]
+                if ident in ('earlier', 'at-cutoff'):
+                    packages.append({'package': {'ecosystem': 'npm', 'name': 'minor'}})
                 yield dict(
                     published_at=(start + timedelta(minutes=30 - offset)).isoformat(),
                     ghsa_id=ident,
                     identifiers=[{'value': alias} for alias in aliases],
-                    vulnerabilities=[{'package': {'ecosystem': eco, 'name': name}}],
+                    vulnerabilities=packages,
                     summary='react security news',
                     html_url='https://example.invalid',
                 )
+            if kind == 'reviewed':
+                yield dict(
+                    published_at=end.isoformat(),
+                    ghsa_id='tomorrow',
+                    identifiers=[],
+                    vulnerabilities=[{'package': {'ecosystem': 'npm', 'name': 'future'}}],
+                )
+
+        self.downloads.return_value = {
+            ('npm', 'obscure'): 1_000_001,
+            ('npm', 'equal'): 1_000_000,
+            ('npm', 'react'): 999_999,
+            ('npm', 'minor'): 99,
+        }
 
         result = news.digest(fetch=feed)
-        self.assertEqual(result.other_count, 4)
+        self.downloads.assert_called_once_with(
+            {
+                ('npm', 'obscure'),
+                ('pip', 'obscure'),
+                ('npm', 'minor'),
+                ('npm', 'react'),
+                ('other', 'unsupported'),
+                ('npm', 'unknown'),
+                ('npm', 'equal'),
+            }
+        )
+        self.assertTrue(result.complete)
+        self.assertEqual(result.other_count, 5)
         highlights = result.render()
-        self.assertIn('Highlights (4)', highlights)
+        self.assertIn('Highlights (1)', highlights)
         self.assertIn('Malicious packages (1)', highlights)
-        self.assertIn('Django (pip)', highlights)
+        self.assertIn('obscure (npm) · 1,000,001 downloads in 30 days', highlights)
+        self.assertIn('more than 1,000,000', highlights)
         all_news = result.render(show_all=True)
         self.assertEqual(all_news.count('🔗  earlier ·'), 1)
         self.assertNotIn('🔗  bridge ·', all_news)
         self.assertNotIn('🔗  latest ·', all_news)
         self.assertNotIn('depwatcher news --all', highlights)
-        for ident in ('normalized', 'scoped', 'gem', 'earlier'):
-            self.assertIn(f'🔗  {ident} ·', highlights)
-        for ident in ('wrong-ecosystem', 'prefix', 'wrong-scope', 'wrong-case'):
+        self.assertIn('react (npm) · 999,999 downloads in 30 days', result.other)
+        self.assertIn('equal (npm) · 1,000,000 downloads in 30 days', result.other)
+        self.assertIn('unsupported (other) · downloads unavailable', result.other)
+        self.assertIn('obscure (pip) · downloads unavailable', result.other)
+        for ident in (
+            'below-cutoff',
+            'at-cutoff',
+            'wrong-ecosystem',
+            'unsupported-id',
+            'malformed-id',
+        ):
             self.assertNotIn(f'🔗  {ident} ·', highlights)
             self.assertIn(f'🔗  {ident} ·', result.render(show_all=True))
 

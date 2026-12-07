@@ -71,9 +71,9 @@ Start the menu with `depwatcher menubar --background`. Click the shield-and-eye 
 
 <img src="docs/images/overview/overview-history.png" width="680" alt="Scan overview for sample-project: an hourly schedule, one target awaiting review and five timestamped scan results">
 
-**Daily security news.** Choose **Security news…** or run `depwatcher news` for today's advisories affecting widely used packages. To see the rest, check **Show other advisories** in the window or run `depwatcher news --all`. This [daily digest](docs/user-guide.md#daily-security-news) does not filter malware alerts from project scans.
+**Daily security news.** Choose **Security news…** or run `depwatcher news` for today's advisories affecting a package with **more than 1 million downloads in the last 30 days**. Advisories below the cutoff or without download data are still available in the window or with `depwatcher news --all`. This [news filter](docs/user-guide.md#daily-security-news) never suppresses project malware alerts.
 
-<img src="docs/images/daily-news.png" width="680" alt="Security news window showing a fictional React advisory in the highlights and a control for one other advisory">
+<img src="docs/images/daily-news.png" width="680" alt="Example digest: a package with 1,000,001 downloads in 30 days is highlighted; one other advisory can be expanded">
 
 ## For maintainers
 
