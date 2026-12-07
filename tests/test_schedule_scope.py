@@ -132,6 +132,44 @@ class ScheduleScopeTests(unittest.TestCase):
         self.assertFalse(status['loaded'] or status['enabled'])
         self.assertEqual(status['config'], config)
 
+    def test_persistent_target_resolution_failure_leaves_refusal_visible(self):
+        config = self.seed_saved(self.project)
+        history = self.schedule._history_path(self.project)
+        prior_history = history.read_bytes()
+        prior_report = self.schedule.report.read_bytes()
+        resolve = Path.resolve
+        for error in (OSError, RuntimeError):
+            with self.subTest(error=error.__name__):
+
+                def resolve_target(path, *args, error=error, **kwargs):
+                    if path == self.project:
+                        raise error('saved target unavailable')
+                    return resolve(path, *args, **kwargs)
+
+                with patch.object(Path, 'resolve', resolve_target):
+                    self.refused('run')
+                    self.child.assert_not_called()
+                    last = json.loads(self.schedule.last.read_bytes())
+                    self.assertEqual(last['code'], 2)
+                    self.assertIn('scope', last['reason'].lower())
+                    code, text = self.command('status')
+                    self.assertEqual(code, 0, text)
+                    self.assertIn(str(self.project), text)
+                    self.assertIn('incomplete', text)
+                    self.assertIn(last['reason'], text)
+                    for snapshot in (self.status(), self.schedule.status()):
+                        self.assertEqual(snapshot['config'], config)
+                        self.assertEqual(snapshot['last'], last)
+                self.assertEqual(history.read_bytes(), prior_history)
+                self.assertEqual(self.schedule.report.read_bytes(), prior_report)
+
+    def test_corrupt_history_is_not_reported_as_successful_status(self):
+        self.seed_saved(self.project)
+        self.schedule._history_path(self.project).write_text('{')
+        with self.assertRaises(json.JSONDecodeError):
+            self.schedule.status()
+        self.assertEqual(self.command('status', '--format', 'json')[0], 2)
+
     def test_new_nested_project_retains_paginated_hit(self):
         self.configure_project()
         self.check_project(unreadable=False)

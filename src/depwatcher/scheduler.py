@@ -142,7 +142,15 @@ class Schedule:
     def status(self):
         with self._lock('settings.lock'):
             config = _json(self.config_path)
-            history = _json(self._history_path(Path(config['path']).resolve())) if config else None
+            history = None
+            if config:
+                target = Path(config['path'])
+                try:
+                    target = target.resolve()
+                except (OSError, RuntimeError):
+                    pass  # No history key; the last attempt is still available.
+                else:
+                    history = _json(self._history_path(target))
             return dict(
                 enabled=self._owned(),
                 loaded=self._loaded(),
@@ -153,7 +161,8 @@ class Schedule:
                 log_path=str(self.log),
             )
 
-    def configure(self, config):
+    @staticmethod
+    def validate_config(config):
         interval = config['interval']
         if type(interval) is not int or not (60 <= interval <= 31536000):
             raise ValueError('Choose an interval from 1 minute to 365 days.')
@@ -167,6 +176,10 @@ class Schedule:
             raise ValueError('Invalid saved scan target or options.')
         if _covers_home(Path(config['path'])):
             raise ValueError(_HOME_SCOPE_ERROR)
+
+    def configure(self, config):
+        self.validate_config(config)
+        interval = config['interval']
         with self._lock('settings.lock'):
             previous = _json(self.config_path)
             enabled = self._owned()
