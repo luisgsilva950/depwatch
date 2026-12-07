@@ -267,7 +267,9 @@ def _read_inputs(graph):
                         name,
                     )
                     continue
-                if req.url or req.name.lower().endswith(('.whl', '.zip', '.tar.gz')):
+                if req.url or (
+                    not req.specifier and req.name.lower().endswith(('.whl', '.zip', '.tar.gz'))
+                ):
                     blocked.add(name)
                     alias = _source_name(text, path.parent)
                     if alias:
