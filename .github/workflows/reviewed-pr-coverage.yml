@@ -7,10 +7,14 @@ on:
         type: string
         required: true
       sha:
-        description: Full signed and independently reviewed head SHA
+        description: Signed and independently reviewed full head SHA
         type: string
         required: true
 permissions: {}
+env:
+  PR: ${{ inputs.pr }}
+  SHA: ${{ inputs.sha }}
+  MEASUREMENT: ${{ inputs.sha }}:${{ github.run_id }}:${{ github.run_attempt }}
 
 jobs:
   authorize:
@@ -25,47 +29,98 @@ jobs:
           persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ inputs.pr }}
-          SHA: ${{ inputs.sha }}
-        run: bash scripts/coverage-pr-head "$PR" "$SHA"
+        run: python3 scripts/coverage-pr-head "$PR" "$SHA"
 
   measure:
     needs: authorize
     runs-on: macos-latest
     timeout-minutes: 15
-    # No repository token permissions, Codecov token, or persisted git credentials.
     steps:
-      - name: Fetch the public reviewed commit anonymously
-        env:
-          SHA: ${{ inputs.sha }}
+      - name: Stage trusted tooling and tests with reviewed package sources
         run: |
           git init -q
-          git fetch -q --no-tags --depth=1 https://github.com/luisgsilva950/depwatcher.git "$SHA"
-          git checkout -q --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$SHA"
+          url=https://github.com/luisgsilva950/depwatcher.git
+          git fetch -q --no-tags --depth=1 "$url" "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/measured"
+          git archive HEAD tests scripts pyproject.toml uv.lock README.md LICENSE | tar xf - -C "$RUNNER_TEMP/measured"
+          git fetch -q --no-tags --depth=1 "$url" "$SHA"
+          python3 -I scripts/coverage-pr-source "$SHA" "$RUNNER_TEMP/measured"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: '0.13.0'
           python-version: '3.14'
           enable-cache: false
-      - name: Run the actual native suite
+      - name: Measure reviewed source with master tests and locked dependencies
         env:
           DEPWATCH_TEST_MENUBAR: '1'
           DEPWATCH_TEST_LAUNCHD: '1'
         run: |
           test "$(stat -f %Su /dev/console)" = "$(id -un)"
           launchctl print "gui/$(id -u)" >/dev/null
+          cd "$RUNNER_TEMP/measured"
           uv sync --locked
-          uv run --locked coverage run -m unittest discover -v -s tests
-          uv run --locked coverage xml -o "$RUNNER_TEMP/coverage.xml"
+          uv run --locked coverage run --context="$MEASUREMENT" --data-file="$RUNNER_TEMP/native-data" -m unittest discover -v -s tests
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: reviewed-macos-${{ inputs.sha }}
-          path: ${{ runner.temp }}/coverage.xml
+          name: raw-${{ github.run_attempt }}-${{ inputs.sha }}
+          path: ${{ runner.temp }}/native-data
           if-no-files-found: error
 
-  publish:
+  validate:
     needs: measure
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: '0.13.0'
+          python-version: '3.14'
+          enable-cache: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: raw-${{ github.run_attempt }}-${{ inputs.sha }}
+          path: ${{ runner.temp }}/raw
+      - name: Regenerate XML without executing the candidate or using its configuration
+        run: |
+          uv sync --locked
+          mkdir "$RUNNER_TEMP/source"
+          git fetch -q --no-tags --depth=1 https://github.com/luisgsilva950/depwatcher.git "$SHA"
+          python3 -I scripts/coverage-pr-source "$SHA" "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          "$GITHUB_WORKSPACE/.venv/bin/python" -I "$GITHUB_WORKSPACE/scripts/coverage-pr-report" "$RUNNER_TEMP/raw/native-data" "$MEASUREMENT" "$RUNNER_TEMP/coverage.xml"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: artifact
+        with:
+          name: validated-${{ github.run_attempt }}-${{ inputs.sha }}
+          path: ${{ runner.temp }}/coverage.xml
+          if-no-files-found: error
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
+
+  publication-policy:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      deployments: read
+    steps:
+      - name: Require an existing environment restricted exclusively to the master branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/environments/codecov-pr-publisher"
+          gh api "$api" | jq -e '.deployment_branch_policy | .custom_branch_policies == true and .protected_branches == false'
+          gh api "$api/deployment-branch-policies" | jq -e '.total_count == 1 and .branch_policies[0].name == "master" and .branch_policies[0].type == "branch"'
+
+  publish:
+    needs: [validate, publication-policy]
+    environment: codecov-pr-publisher
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -77,17 +132,21 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          name: reviewed-macos-${{ inputs.sha }}
+          artifact-ids: ${{ needs.validate.outputs.artifact }}
           path: ${{ runner.temp }}/reviewed-macos
-      - name: Recheck head and receipt before publishing
+          merge-multiple: true
+      - name: Recheck the receipt and required publication inputs
         id: head
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ inputs.pr }}
-          SHA: ${{ inputs.sha }}
         run: |
-          branch=$(bash scripts/coverage-pr-head "$PR" "$SHA")
+          test -s "$RUNNER_TEMP/reviewed-macos/coverage.xml"
+          branch=$(python3 scripts/coverage-pr-head "$PR" "$SHA")
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
+      - name: Require the environment upload credential
+        env:
+          UPLOAD_TOKEN: ${{ secrets.PR_COVERAGE_UPLOAD_TOKEN }}
+        run: test -n "$UPLOAD_TOKEN"
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
         with:
           files: ${{ runner.temp }}/reviewed-macos/coverage.xml
@@ -97,4 +156,4 @@ jobs:
           override_commit: ${{ inputs.sha }}
           override_pr: ${{ inputs.pr }}
           override_branch: ${{ steps.head.outputs.branch }}
-          token: ${{ secrets.CODECOV_TOKEN }}
+          token: ${{ secrets.PR_COVERAGE_UPLOAD_TOKEN }}
