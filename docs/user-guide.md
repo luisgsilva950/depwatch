@@ -208,8 +208,12 @@ Alternatively, with Zsh completion initialized, `source <(depwatcher --zsh-plugi
 
 Run `depwatcher news` or choose **Security news…** in the macOS shield menu to read advisories published today in your local time zone. Both use the [GitHub global security advisories API](https://docs.github.com/en/rest/security-advisories/global-advisories) across the ecosystems in its reviewed and malware feeds. The digest groups shared advisory identifiers and reports partial coverage if either feed fails. Use **Refresh** in the window or rerun the command to update. Reading news does not require a project.
 
+By default, **highlights** show only advisories that name a package on the [curated list](../src/depwatcher/news.py). The match uses the package's name and ecosystem, not a keyword in the headline or a live popularity ranking. For example, npm's `react` qualifies; `react-helper` does not. A shared advisory appears once, even if it affects both a featured package and another package.
+
+Run `depwatcher news --all` for the other advisories, or use the **Show … other advisories** checkbox in the window. Expanding and collapsing use the digest already loaded; only **Refresh** fetches an update. No highlights does not mean no advisories. These sections affect news only: project scans and malware alerts are never filtered by package popularity.
+
 The CLI and macOS menu show dates and times in the machine’s time zone, including the offset or abbreviation in effect when the event occurred. Saved timestamps and JSON output retain their ISO 8601 format.
 
-The macOS window below shows a demo digest with one vulnerability and one malicious package. Each entry includes the affected package, publication time, severity and advisory link.
+The capture below uses fictional advisory data to demonstrate highlights; it does not describe an actual vulnerability in React.
 
-<img src="images/daily-news.png" width="680" alt="Security news window with complete feed coverage, a high-severity vulnerability in demo-client and a malicious package advisory for demo-helper with unknown severity.">
+<img src="images/daily-news.png" width="680" alt="Security news with a fictional React highlight and one other advisory available on demand">

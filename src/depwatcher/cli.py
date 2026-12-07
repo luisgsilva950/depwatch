@@ -81,7 +81,8 @@ def _parser():
         action='append',
         help='🎚️  Show this exact OSV severity (repeatable; fetches advisory details).',
     )
-    sub.add_parser('news', help='Read today’s public security advisories.')
+    news_parser = sub.add_parser('news', help='Read today’s public security advisory highlights.')
+    news_parser.add_argument('--all', action='store_true', help='Include other advisories.')
     sub.add_parser('ecosystems', help='📦  List the supported ecosystems.')
     alerts = sub.add_parser('alerts', help='🚨  Review unread local malware detections.')
     alerts.add_argument(
@@ -233,9 +234,11 @@ def main(argv=None):
     if args.command == 'alerts':
         return display_alerts(args.quiet, args.ack)
     if args.command == 'news':
-        summary, complete = news.digest()
-        print(summary)
-        return 0 if complete else 2
+        result = news.digest()
+        print(result.render(show_all=args.all))
+        if result.other_count and not args.all:
+            print('View all: depwatcher news --all')
+        return 0 if result.complete else 2
     if args.command == 'ecosystems':
         for adapter in ADAPTERS:
             print(f'📦  {adapter.NAME}')

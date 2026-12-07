@@ -18,7 +18,7 @@ from .display_time import local_timestamp
 from .menu_settings import edit_settings, save_settings
 from .overview import ScanOverview
 from .progress import safe_text
-from .reader_window import ReaderWindow
+from .reader_window import NewsWindow
 from .scheduler import Schedule
 
 _ERRORS = (ValueError, OSError, RuntimeError, SubprocessError)
@@ -148,6 +148,7 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
         self.overview_notices = None
         self.add_item('Expand scan overview…', 'showOverview:')
         self.news_window = None
+        self.news_digest = None
         self.last_news_refresh = None
         self.add_item('Security news…', 'showNews:')
         self.settings = self.add_item('Settings…', 'editSettings:')
@@ -351,31 +352,46 @@ class StatusMenu(NSObject, protocols=[objc.protocolNamed('NSMenuDelegate')]):
 
     def showNews_(self, sender):
         if self.news_window is None:
-            self.news_window = ReaderWindow('Security news', self, 'refreshNews:')
+            self.news_window = NewsWindow(self)
+        self.news_window.other.setState_(A.NSControlStateValueOff)
         self.news_window.open()
         self.refreshNews_(sender)
+
+    def toggleNews_(self, sender):
+        self.render_news()
+
+    @objc.python_method
+    def render_news(self):
+        reader = self.news_window
+        summary = self.news_digest.render(show_all=reader.other.state() == A.NSControlStateValueOn)
+        if not self.news_digest.complete and self.last_news_refresh:
+            summary += f'\n\n🕒  Last successful refresh: {local_timestamp(self.last_news_refresh)}'
+        reader.text.setString_(summary)
 
     def refreshNews_(self, sender):
         reader = self.news_window
         if not reader.refresh.isEnabled():
             return
         reader.refresh.setEnabled_(False)
+        reader.other.setEnabled_(False)
         reader.text.setString_('Loading today’s advisories…')
         day = datetime.now().date()
 
         def work():
-            summary, complete = news.digest(day)
+            digest = news.digest(day)
 
             def finish():
-                if complete:
+                self.news_digest = digest
+                if digest.complete:
                     self.last_news_refresh = datetime.now().astimezone()
-                elif self.last_news_refresh:
-                    reader.text.setString_(
-                        summary
-                        + f'\n\n🕒  Last successful refresh: {local_timestamp(self.last_news_refresh)}'
-                    )
-                if complete or not self.last_news_refresh:
-                    reader.text.setString_(summary)
+                count = digest.other_count
+                noun = 'advisory' if count == 1 else 'advisories'
+                reader.other.setTitle_(f'Show {count} other {noun}')
+                if not count:
+                    reader.other.setState_(A.NSControlStateValueOff)
+                reader.other.setHidden_(not count)
+                reader.other.setEnabled_(bool(count))
+                self.render_news()
                 reader.refresh.setEnabled_(True)
 
             with objc.autorelease_pool():
