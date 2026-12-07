@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -22,6 +23,53 @@ class UvGraph(unittest.TestCase):
         self.assertFalse(graph.errors)
         self.assertEqual(len(graph.skipped), 3)
         self.assertEqual([n.coord.name for n in graph.nodes.values() if n.coord], ['demo-helper'])
+
+    def test_incompatible_and_malformed_workspace_locks_publish_no_coordinates(self):
+        workspace = '[[package]]\nname="root"\nsource={virtual="."}\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'uv.lock'
+            for label, requires, body in (
+                ('python range', '<1', workspace),
+                (
+                    'environment marker',
+                    '>=3',
+                    """supported-markers=["python_version < '1'"]\n""" + workspace,
+                ),
+                ('non-array packages', '>=3', 'package={}'),
+                (
+                    'ambiguous source',
+                    '>=3',
+                    workspace + '[[package]]\nname="other"\nsource={virtual=".",editable="."}',
+                ),
+                ('missing member', '>=3', '[manifest]\nmembers=["absent"]\n' + workspace),
+            ):
+                with self.subTest(label=label):
+                    path.write_text(f'version=1\nrequires-python="{requires}"\n' + body)
+                    graph = uv.analyze(path, path.name)
+                    self.assertIn('Invalid or unsupported uv lockfile', graph.errors[0])
+                    self.assertFalse(any(n.coord for n in graph.nodes.values()))
+
+    def test_shared_package_retains_transitive_edges_for_both_workspace_roots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'uv.lock'
+            path.write_text(
+                'version=1\nrequires-python=">=3"\n[manifest]\nmembers=["other"]\n'
+                '[[package]]\nname="root"\nsource={virtual="."}\ndependencies=[{name="shared"}]\n'
+                '[[package]]\nname="other"\nsource={editable="other"}\ndependencies=[{name="shared"}]\n'
+                '[[package]]\nname="shared"\nsource={registry="https://pypi.org/simple"}\n'
+                'version="1"\ndependencies=[{name="leaf"}]\n'
+                '[[package]]\nname="leaf"\nsource={registry="https://pypi.org/simple"}\nversion="2"'
+            )
+            graph = uv.analyze(path, path.name)
+        self.assertFalse(graph.errors or graph.skipped)
+        paths = []
+        for root in graph.edges['']:
+            for shared in graph.edges[root]:
+                for leaf in graph.edges[shared]:
+                    paths.append(tuple(graph.nodes[key].label for key in (root, shared, leaf)))
+        self.assertCountEqual(
+            paths, [('root', 'shared@1', 'leaf@2'), ('other', 'shared@1', 'leaf@2')]
+        )
 
 
 class UvScan(unittest.TestCase):

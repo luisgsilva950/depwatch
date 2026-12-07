@@ -1,7 +1,10 @@
+import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from depwatcher.adapters import pipenv
 from depwatcher.core import exit_code, scan
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'pipenv'
@@ -59,3 +62,54 @@ class PipenvScan(unittest.TestCase):
             report = scan(FIXTURES / 'public')
         self.assertEqual(exit_code(report), 2)
         self.assertEqual(report['coverage']['successful_queries'], 0)
+
+    def test_ambiguous_lock_fields_and_sources_reject_the_entire_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'Pipfile.lock'
+            for sources, reason in (
+                ('[]', 'Missing Pipenv sources'),
+                ('[{"name":"pypi"},{"name":"pypi"}]', 'duplicate Pipenv source'),
+                ('[{"name":"one","name":"two"}]', 'Duplicate field'),
+            ):
+                with self.subTest(sources=sources):
+                    path.write_text(
+                        '{"_meta":{"pipfile-spec":6,"sources":' + sources + '},'
+                        '"default":{"demo":{"version":"==1"}},"develop":{}}'
+                    )
+                    graph = pipenv.analyze(path, path.name)
+                    self.assertIn(reason, graph.errors[0])
+                    self.assertFalse(any(node.coord for node in graph.nodes.values()))
+
+    def test_invalid_groups_and_pins_do_not_hide_a_valid_pin(self):
+        lock = {
+            '_meta': {
+                'pipfile-spec': 6,
+                'sources': [{'name': 'public', 'url': 'https://pypi.org/simple'}],
+            },
+            'default': {
+                'valid': {'version': '==1'},
+                'bad-marker': {'markers': 42, 'version': '==1'},
+                'range': {'version': '>=2'},
+                'broken-version': {'version': '==unknown'},
+            },
+            'tools': [],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'Pipfile.lock'
+            path.write_text(json.dumps(lock))
+            report = self.report(path, [])
+        self.assertEqual(exit_code(report), 2)
+        self.assertEqual(
+            self.queries, [{'package': {'ecosystem': 'PyPI', 'name': 'valid'}, 'version': '1'}]
+        )
+        self.assertEqual(
+            {s['package'] for s in report['coverage']['skipped']},
+            {'default/bad-marker', 'default/range', 'default/broken-version'},
+        )
+        self.assertCountEqual(
+            [error['message'] for error in report['errors']],
+            [
+                '❌  Missing default or develop dependency group.',
+                '❌  Invalid Pipenv dependency group.',
+            ],
+        )

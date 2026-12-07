@@ -3,7 +3,8 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import date, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from threading import Event, current_thread
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
@@ -57,7 +58,8 @@ class DownloadCounts(unittest.TestCase):
     def setUp(self):
         directory = self.enter(tempfile.TemporaryDirectory())
         self.enter(patch.dict(os.environ, {'XDG_CACHE_HOME': directory}))
-        self.clock = self.enter(patch.object(downloads, '_today', return_value=TODAY))
+        self.clock = self.enter(patch.object(downloads, 'datetime')).now
+        self.clock.return_value = datetime(2026, 3, 1, tzinfo=timezone.utc)
         self.http = Mock()
         self.enter(patch('urllib.request.getproxies', return_value={}))
         downloads._opener.cache_clear()
@@ -259,6 +261,8 @@ class DownloadCounts(unittest.TestCase):
         valid = pypi('widget')
         rows = valid['data']
         for invalid in (
+            [valid],
+            dict(valid, package=None),
             dict(valid, package='other'),
             dict(valid, type='recent_downloads'),
             dict(valid, data=rows[:-1]),
@@ -306,3 +310,39 @@ class DownloadCounts(unittest.TestCase):
                 },
             )
         self.assertEqual(self.http.call_count, 2)
+
+    def test_oversized_valid_response_is_not_cached(self):
+        key = ('npm', 'boundary')
+        payload = json.dumps(npm('boundary', 7)).encode()
+        oversized = Body(payload + b' ')
+        self.http.side_effect = [oversized, Body(payload)]
+        with patch.object(downloads, '_MAX_BYTES', len(payload)):
+            self.assertEqual(downloads.monthly_downloads({key}), {})
+            self.assertTrue(oversized.closed)
+            self.assertEqual(downloads.monthly_downloads({key}), {key: 7})
+
+    def test_unusable_cache_preserves_live_counts_without_reusing_them(self):
+        root = Path(os.environ['XDG_CACHE_HOME']) / 'not-a-directory'
+        root.touch()
+        key = ('npm', 'current')
+        self.http.side_effect = [response(npm('current', 7)), response(npm('current', 11))]
+        with patch.dict(os.environ, {'XDG_CACHE_HOME': str(root)}):
+            self.assertEqual(downloads.monthly_downloads({key}), {key: 7})
+            self.assertEqual(downloads.monthly_downloads({key}), {key: 11})
+
+    def test_rate_limit_expires_on_http_date_or_default_cooldown(self):
+        for start, headers, until in (
+            (60, {'Retry-After': 'Thu, 01 Jan 1970 00:02:00 GMT'}, 120),
+            (200, {'Retry-After': 'not a date'}, 3800),
+            (4000, {}, 7600),
+        ):
+            name = f'limited-{start}'
+            key = ('npm', name)
+            self.http.side_effect = [HTTPError('', 429, '', headers, None), response(npm(name))]
+            with self.subTest(headers=headers), patch.object(downloads, 'time') as now:
+                now.return_value = start
+                self.assertEqual(downloads.monthly_downloads({key}), {})
+                now.return_value = until - 1
+                self.assertEqual(downloads.monthly_downloads({key}), {})
+                now.return_value = until
+                self.assertEqual(downloads.monthly_downloads({key}), {key: 10})

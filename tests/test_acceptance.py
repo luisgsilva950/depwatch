@@ -309,6 +309,41 @@ class ScanAcceptance(unittest.TestCase):
         lock.write_text(json.dumps({'lockfileVersion': 3, 'packages': packages}), 'utf-8')
         return lock, location
 
+    def test_cannot_save_alert_preserves_malware_exit_and_finding(self):
+        lock, location = self.single_leaf_lock()
+        # A regular file cannot be the directory for the alert database.
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch('depwatcher.cli.AlertStore', return_value=AlertStore(lock)),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = main(['scan', str(lock), '--format', 'json'])
+        self.assertEqual(code, 1)
+        report = json.loads(out.getvalue())
+        self.assertTrue(report['coverage']['complete'])
+        self.assertEqual(
+            [(f['id'], f['occurrence']) for f in report['findings']],
+            [(ADVISORIES[JS_LEAF], location)],
+        )
+        self.assertIn('Cannot save the malware alert', err.getvalue())
+
+    def test_text_distinguishes_provider_failure_from_a_clean_result(self):
+        lock, _ = self.single_leaf_lock()
+        for rows, code, verdict in (
+            ([], 2, 'No OSV lookup completed; no verdict is available'),
+            ([{}], 0, 'No advisories found in the checked packages'),
+        ):
+            out = io.StringIO()
+            with (
+                self.subTest(rows=rows),
+                patch('depwatcher.osv.request_batch', return_value={'results': rows}),
+                redirect_stdout(out),
+                redirect_stderr(io.StringIO()),
+            ):
+                self.assertEqual(main(['scan', str(lock)]), code)
+                self.assertIn(verdict, out.getvalue())
+
     def test_malformed_osv_page_preserves_valid_advisories(self):
         lock, location = self.single_leaf_lock()
         directory = lock.parent
