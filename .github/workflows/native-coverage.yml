@@ -1,0 +1,84 @@
+name: Native coverage audit
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    # Dispatch is already restricted to users with repository write access. Only
+    # run the default branch; never execute a caller-supplied checkout or SHA.
+    if: github.ref == 'refs/heads/master' && github.repository == 'luisgsilva950/depwatcher'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+      COVERAGE_FILE: coverage-data.${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: '0.13.0'
+          python-version: '3.14'
+          enable-cache: false
+      - run: uv sync --locked
+      - name: Require native desktop and isolated launchd session on macOS
+        if: runner.os == 'macOS'
+        run: |
+          test "$(stat -f %Su /dev/console)" = "$(id -un)"
+          launchctl print "gui/$(id -u)" >/dev/null
+          echo 'DEPWATCH_TEST_MENUBAR=1' >> "$GITHUB_ENV"
+          echo 'DEPWATCH_TEST_LAUNCHD=1' >> "$GITHUB_ENV"
+      - run: uv run --locked coverage run -m unittest discover -v -s tests
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-${{ github.sha }}-${{ matrix.os }}
+          path: coverage-data.${{ matrix.os }}
+          if-no-files-found: error
+
+  report:
+    needs: measure
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: '0.13.0'
+          python-version: '3.14'
+          enable-cache: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          pattern: native-${{ github.sha }}-*
+          path: raw
+          merge-multiple: true
+      - name: Combine all three required datasets from this run
+        run: |
+          uv sync --locked
+          uv run --locked coverage combine --keep raw/coverage-data.{ubuntu,macos,windows}-latest
+          uv run --locked coverage report -m
+          uv run --locked coverage json -o coverage.json
+          uv run --locked coverage xml -o coverage.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: combined-coverage-${{ github.sha }}
+          path: |
+            coverage.json
+            coverage.xml
+          if-no-files-found: error
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
+        with:
+          files: coverage.xml
+          disable_search: true
+          plugins: noop
+          fail_ci_if_error: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+      - name: Require no missing statements or branch outcomes (no rounding)
+        run: jq -e '.meta.branch_coverage and (.totals.num_statements > 0) and (.totals.num_branches > 0) and (.totals.missing_lines == 0) and (.totals.missing_branches == 0)' coverage.json
