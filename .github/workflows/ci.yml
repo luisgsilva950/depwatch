@@ -113,3 +113,41 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/publish-release
+
+  homebrew-candidate:
+    name: Verify Homebrew release candidate
+    needs: [build, publish]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.0'
+          python-version: '3.14'
+          enable-cache: false
+      - name: Generate the formula and install the published wheel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          wheel="depwatcher-$VERSION-py3-none-any.whl"
+          gh release download "v$VERSION" --pattern "$wheel" --pattern SHA256SUMS --dir "$RUNNER_TEMP/release"
+          uv run --locked python scripts/update-homebrew-formula "$RUNNER_TEMP/release/$wheel"
+          tap=luisgsilva950/depwatcher
+          brew tap "$tap" "file://$GITHUB_WORKSPACE"
+          cp Formula/depwatcher.rb "$(brew --repository "$tap")/Formula/depwatcher.rb"
+          brew install "$tap/depwatcher"
+          test "$(depwatcher --version)" = "depwatcher $VERSION"
+          brew test "$tap/depwatcher"
+          brew audit "$tap/depwatcher"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: homebrew-formula
+          path: Formula/depwatcher.rb
+          if-no-files-found: error
+          overwrite: true
