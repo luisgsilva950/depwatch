@@ -3,8 +3,8 @@ class Depwatcher < Formula
 
   desc "Scan dependency manifests for known malware and vulnerabilities"
   homepage "https://github.com/luisgsilva950/depwatcher"
-  url "https://github.com/luisgsilva950/depwatcher/releases/download/v0.5.2/depwatcher-0.5.2-py3-none-any.whl", using: :nounzip
-  sha256 "87a98fd335a8a16064f1738af304cca4a57b4cdcc7b5c173f279413d40db88e4"
+  url "https://github.com/luisgsilva950/depwatcher/releases/download/v0.5.3/depwatcher-0.5.3-py3-none-any.whl", using: :nounzip
+  sha256 "b1fd820ef287065d88fff6806a780f0bc8ddc635bf1a6ff70503e9a74c61d0e1"
   license "MIT"
 
   depends_on arch: :arm64

@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Update the formula from a verified release wheel and its checked-out lockfile."""
+
+import hashlib
+import re
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from packaging.markers import default_environment
+from packaging.requirements import Requirement
+from packaging.tags import compatible_tags, cpython_tags, mac_platforms
+from packaging.utils import canonicalize_name, parse_wheel_filename
+
+
+def resources():
+    # Match the interpreter and architecture declared by the formula. Generate
+    # the same resource list whether promotion runs on Linux or Apple silicon.
+    env = dict(
+        default_environment(),
+        python_version='3.14',
+        python_full_version='3.14.0',
+        implementation_name='cpython',
+        platform_python_implementation='CPython',
+        os_name='posix',
+        sys_platform='darwin',
+        platform_system='Darwin',
+        platform_machine='arm64',
+        implementation_version='3.14.0',
+    )
+    platforms = list(mac_platforms(version=(26, 0), arch='arm64'))
+    tags = list(cpython_tags((3, 14), abis=['cp314'], platforms=platforms))
+    tags += list(compatible_tags((3, 14), interpreter='cp314', platforms=platforms))
+    rank = {tag: i for i, tag in enumerate(tags)}
+    lock = tomllib.loads(Path('uv.lock').read_text())
+    pins = subprocess.check_output(
+        [
+            'uv',
+            'export',
+            '--locked',
+            '--no-dev',
+            '--no-emit-project',
+            '--no-header',
+            '--no-annotate',
+            '--no-hashes',
+        ],
+        text=True,
+    )
+    for line in pins.splitlines():
+        req = Requirement(line)
+        if req.marker and not req.marker.evaluate(env):
+            continue
+        name = canonicalize_name(req.name)
+        (spec,) = req.specifier
+        if spec.operator != '==':
+            raise ValueError(f'Missing exact pin for {name}')
+        (pkg,) = [
+            pkg for pkg in lock['package'] if pkg['name'] == name and pkg['version'] == spec.version
+        ]
+        if pkg['source'] != {'registry': 'https://pypi.org/simple'}:
+            raise ValueError(f'Unverified source for {name}')
+        candidates = []
+        for wheel in pkg['wheels']:
+            url = urlsplit(wheel['url'])
+            if url.scheme != 'https' or url.netloc != 'files.pythonhosted.org':
+                raise ValueError(f'Unverified wheel source for {name}')
+            _, _, _, supported = parse_wheel_filename(Path(url.path).name)
+            matches = supported.intersection(rank)
+            if matches:
+                candidates.append((min(rank[tag] for tag in matches), wheel['url'], wheel['hash']))
+        if not candidates:
+            raise ValueError(f'No compatible wheel for {req}')
+        _, url, digest = min(candidates)
+        if not re.fullmatch('sha256:[0-9a-f]{64}', digest):
+            raise ValueError(f'Missing SHA-256 for {req}')
+        yield f'  resource "{name}" do\n    url "{url}", using: :nounzip\n    sha256 "{digest[7:]}"\n  end\n'
+
+
+def update(wheel, formula):
+    name, version, _, _ = parse_wheel_filename(wheel.name)
+    if name != 'depwatcher' or not re.fullmatch(r'\d+\.\d+\.\d+', str(version)):
+        raise ValueError('Expected a DepWatcher release wheel')
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    sums = (wheel.parent / 'SHA256SUMS').read_text().splitlines()
+    if f'{digest}  {wheel.name}' not in sums:
+        raise ValueError('Release checksum mismatch')
+    url = f'https://github.com/luisgsilva950/depwatcher/releases/download/v{version}/{wheel.name}'
+    source = formula.read_text()
+    updated, count = re.subn(
+        r'^  url "[^"]+", using: :nounzip\n  sha256 "[0-9a-f]{64}"$',
+        f'  url "{url}", using: :nounzip\n  sha256 "{digest}"',
+        source,
+        flags=re.MULTILINE,
+    )
+    if count != 1:
+        raise ValueError('Expected one formula release URL and checksum')
+    start = updated.index('  resource "')
+    end = updated.index('  def install', start)
+    formula.write_text(updated[:start] + '\n'.join(resources()) + '\n' + updated[end:])
+
+
+if __name__ == '__main__':
+    update(Path(sys.argv[1]), Path('Formula/depwatcher.rb'))
