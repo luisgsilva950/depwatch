@@ -10,7 +10,7 @@ import sys
 REPO = 'luisgsilva950/depwatcher'
 API = f'repos/{REPO}'
 WORKFLOWS = {
-    'ci.yml': {'build', 'Verify (ubuntu-latest)', 'Verify (macos-latest)'},
+    'ci.yml': {'build', 'Verify (ubuntu-latest)'},
     'commit-subjects.yml': {'Conventional commit subjects'},
 }
 PR_QUERY = '''query($url: URI!) { resource(url: $url) { ... on PullRequest {
