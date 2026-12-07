@@ -7,6 +7,7 @@ from datetime import date, timedelta, timezone
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.parse import unquote
+from urllib.request import HTTPSHandler
 
 from depwatcher import downloads, news
 
@@ -25,6 +26,11 @@ def pypi(name):
 
 class Body(io.BytesIO):
     fp = Mock()
+    code = 200
+    msg = 'OK'
+
+    def info(self):
+        return {}
 
 
 def response(data):
@@ -52,7 +58,15 @@ class DownloadCounts(unittest.TestCase):
         directory = self.enter(tempfile.TemporaryDirectory())
         self.enter(patch.dict(os.environ, {'XDG_CACHE_HOME': directory}))
         self.clock = self.enter(patch.object(downloads, '_today', return_value=TODAY))
-        self.http = self.enter(patch.object(downloads, 'urlopen'))
+        self.http = Mock()
+        self.enter(patch('urllib.request.getproxies', return_value={}))
+        downloads._opener.cache_clear()
+        self.addCleanup(downloads._opener.cache_clear)
+
+        def transport(handler, request):
+            return self.http(request, timeout=request.timeout)
+
+        self.enter(patch.object(HTTPSHandler, 'https_open', transport))
 
     def enter(self, context):
         result = context.__enter__()
@@ -99,6 +113,33 @@ class DownloadCounts(unittest.TestCase):
         self.assertLess(now, 5)
         self.assertIn('trickle (npm) · downloads unavailable', digest.other)
         self.assertIn('timely (pip) · 435 downloads', digest.other)
+
+    def test_redirect_is_closed_without_a_body_read_or_followup_request(self):
+        class Redirect(Body):
+            code = 302
+            msg = 'Found'
+
+            def info(self):
+                return {'location': 'https://example.test/elsewhere'}
+
+            def read(self, *args):
+                raise AssertionError('redirect body must never be read')
+
+            read1 = read
+
+        redirect = Redirect(b'intermediate body')
+        self.http.side_effect = [redirect, response(pypi('healthy'))]
+        digest = digest_for(('npm', 'redirected'), ('pip', 'healthy'))
+        self.assertTrue(redirect.closed)
+        self.assertEqual(
+            [call.args[0].full_url for call in self.http.call_args_list],
+            [
+                'https://api.npmjs.org/downloads/point/last-month/redirected',
+                'https://pypistats.org/api/packages/healthy/overall?mirrors=false',
+            ],
+        )
+        self.assertIn('redirected (npm) · downloads unavailable', digest.other)
+        self.assertIn('healthy (pip) · 435 downloads', digest.other)
 
     def test_scoped_identity_and_bulk_limit(self):
         keys = {('npm', f'pkg-{i}') for i in range(129)} | {('npm', '@org/pkg')}

@@ -7,6 +7,7 @@ import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from functools import cache
 from http.client import HTTPException
 from itertools import islice
 from pathlib import Path
@@ -15,7 +16,7 @@ from threading import Timer
 from time import monotonic, time
 from urllib.error import HTTPError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import HTTPErrorProcessor, Request, build_opener
 
 _NPM = re.compile(r'(?:@[A-Za-z0-9~-][A-Za-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*')
 _PIP = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?')
@@ -109,9 +110,25 @@ def _interrupt(sock):
         pass  # The response may have closed concurrently at EOF.
 
 
+class _ProviderStatus(HTTPErrorProcessor):
+    def https_response(self, request, response):
+        # Canonical provider URLs never need a redirect. urllib's default
+        # redirect handler drains the intermediate body outside our read budget.
+        if 300 <= response.code < 400:
+            raise HTTPError(
+                request.full_url, response.code, response.msg, response.info(), response
+            )
+        return super().https_response(request, response)
+
+
+@cache
+def _opener():
+    return build_opener(_ProviderStatus)
+
+
 def _fetch(url, deadline):
     request = Request(url, headers={'Accept': 'application/json', 'User-Agent': 'depwatcher'})
-    with urlopen(request, timeout=min(2, _remaining(deadline))) as response:
+    with _opener().open(request, timeout=min(2, _remaining(deadline))) as response:
         # HTTPResponse has no cancellation API. Interrupt the underlying socket
         # even if a single read1 is still waiting for chunk framing or trailers.
         timer = Timer(_remaining(deadline), _interrupt, (response.fp.raw._sock,))
