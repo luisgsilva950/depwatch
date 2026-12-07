@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Verify a mission PR; --merge requests an immediate squash of the reviewed head."""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+
+REPO = 'luisgsilva950/depwatcher'
+API = f'repos/{REPO}'
+WORKFLOWS = {
+    'ci.yml': {'build', 'Verify (ubuntu-latest)', 'Verify (macos-latest)'},
+    'commit-subjects.yml': {'Conventional commit subjects'},
+}
+PR_QUERY = '''query($url: URI!) { resource(url: $url) { ... on PullRequest {
+  url state isDraft baseRefName baseRefOid headRefName headRefOid headRepository { nameWithOwner }
+  mergeable mergeStateStatus reviewDecision autoMergeRequest { enabledAt } isInMergeQueue
+  closingIssuesReferences(first: 2) { totalCount nodes { url state } }
+  latestOpinionatedReviews(first: 100) { nodes { state } pageInfo { hasNextPage } }
+} } }'''
+
+
+def api(endpoint, *args):
+    command = ['gh', 'api', '--hostname', 'github.com', endpoint, *args]
+    return json.loads(subprocess.check_output(command))
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def check_pr(issue, number, branch, sha):
+    url = f'https://github.com/{REPO}/pull/{number}'
+    data = api('graphql', '-f', f'query={PR_QUERY}', '-f', f'url={url}')
+    require(not data.get('errors'), 'Incomplete PR query')
+    pr = data['data']['resource']
+    require(pr['url'] == url and pr['state'] == 'OPEN' and pr['isDraft'] is False,
+            'Expected an open, non-draft PR in the mission repository')
+    require(pr['baseRefName'] == 'master' and pr['headRepository']['nameWithOwner'] == REPO
+            and pr['headRefName'] == branch and pr['headRefOid'] == sha,
+            'Wrong base, head repository, mission branch or reviewed SHA')
+    links = pr['closingIssuesReferences']
+    require(links['totalCount'] == 1 and links['nodes'] == [
+        {'url': f'https://github.com/{REPO}/issues/{issue}', 'state': 'OPEN'}
+    ], 'PR must close only the assigned open mission issue')
+    reviews = pr['latestOpinionatedReviews']
+    require(pr['reviewDecision'] in (None, 'APPROVED') and reviews['pageInfo']['hasNextPage'] is False
+            and all(r['state'] in ('APPROVED', 'DISMISSED') for r in reviews['nodes']),
+            'Review required, changes requested or review evidence incomplete')
+    require(pr['mergeable'] == 'MERGEABLE' and pr['mergeStateStatus'] == 'CLEAN'
+            and pr['autoMergeRequest'] is None and pr['isInMergeQueue'] is False,
+            'PR must be clean, mergeable and not set for automatic or queued merge')
+    return pr['baseRefOid']
+
+
+def check_workflow(file, jobs, issue, number, sha, base):
+    # Do not filter by success or SHA: the newest run on this branch may supersede an old green one.
+    route = f'{API}/actions/workflows/{file}/runs'
+    runs = api(f'{route}?event=pull_request&branch=mission%2Fissue-{issue}&per_page=1')
+    require(len(runs['workflow_runs']) == 1, f'{file}: missing latest pull request run')
+    run = runs['workflow_runs'][0]
+    require(run['event'] == 'pull_request' and run['path'] == f'.github/workflows/{file}'
+            and run['head_sha'] == sha and run['head_branch'] == f'mission/issue-{issue}'
+            and run['head_repository']['full_name'] == REPO
+            and any(p['url'] == f'https://api.github.com/{API}/pulls/{number}'
+                    and p['head']['sha'] == sha and p['base']['ref'] == 'master'
+                    and p['base']['sha'] == base for p in run['pull_requests']),
+            f'{file}: latest run does not match the workflow, PR, head and base')
+    require(run['status'] == 'completed' and run['conclusion'] == 'success',
+            f'{file}: latest run did not complete successfully')
+    attempt = api(f"{API}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
+    require(len(attempt['jobs']) == attempt['total_count'], f'{file}: incomplete job list')
+    passed = set()
+    for job in attempt['jobs']:
+        name = job['name']
+        allow_skip = file == 'ci.yml' and name == 'Publish GitHub Release'
+        require(job['status'] == 'completed' and (
+            job['conclusion'] == 'success' or (allow_skip and job['conclusion'] == 'skipped')
+        ), f'{file}: {name!r} did not succeed')
+        passed.add(name)
+    require(jobs <= passed, f'{file}: missing required jobs {sorted(jobs - passed)}')
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('issue', metavar='ISSUE')
+    parser.add_argument('pr', metavar='PR')
+    parser.add_argument('sha', metavar='REVIEWED_HEAD_SHA')
+    parser.add_argument('--merge', action='store_true')
+    args = parser.parse_args(argv)
+    if not all(re.fullmatch(r'[1-9][0-9]*', n) for n in (args.issue, args.pr)):
+        parser.error('ISSUE and PR must be positive decimal numbers')
+    if not re.fullmatch(r'[0-9a-fA-F]{40}', args.sha):
+        parser.error('REVIEWED_HEAD_SHA must be a full 40-digit hexadecimal commit ID')
+    issue, number, sha = args.issue, args.pr, args.sha.lower()
+    branch = f'mission/issue-{issue}'
+    try:
+        base = check_pr(issue, number, branch, sha)
+        for file, jobs in WORKFLOWS.items():
+            check_workflow(file, jobs, issue, number, sha, base)
+        require(check_pr(issue, number, branch, sha) == base, 'Base changed during verification')
+        if not args.merge:
+            print(f'Verified {REPO}#{number} at {sha}; not merged.')
+            return 0
+        pull = f'{API}/pulls/{number}'
+        result = api(f'{pull}/merge', '-X', 'PUT', '-f', f'sha={sha}', '-f', 'merge_method=squash')
+        require(result['merged'] is True and re.fullmatch('[0-9a-f]{40}', result['sha']),
+                'GitHub did not confirm an immediate merge')
+        merged = api(pull)
+        require(merged['merged'] is True and merged['head']['sha'] == sha
+                and merged['base']['ref'] == 'master' and merged['merge_commit_sha'] == result['sha'],
+                'Merge could not be confirmed; inspect the PR before taking any further action')
+        print(f'Merged {REPO}#{number} at {sha}; resulting commit: {result["sha"]}.')
+        return 0
+    except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as exc:
+        print(f'Mission merge blocked or unconfirmed: {exc}', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

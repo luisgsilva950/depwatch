@@ -3,8 +3,10 @@
 set -eu
 root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 cd "$root"
-usage='Usage: scripts/mission-loop [--audit-only | --check]'
+usage='Usage: scripts/mission-loop [--deliver | --audit-only | --check]'
 [ "$#" -le 1 ] || { echo "$usage" >&2; exit 2; }
+# Do not inherit an earlier session's permission to write to GitHub.
+export DEPWATCHER_MISSION_MODE=local
 case ${1-} in
     --help|-h) echo "$usage"; exit 0 ;;
     --check)
@@ -16,6 +18,7 @@ case ${1-} in
         exec omp --agent-name depwatcher-explorer --no-tools --tools read,grep,glob \
             --append-system-prompt "$root/.agents/roles/depwatcher-explorer.md" \
             'Audit one supported scanner path. Report evidence and limits; do not modify files.' ;;
+    --deliver) export DEPWATCHER_MISSION_MODE=deliver ;;
     '') ;;
     *) echo "$usage" >&2; exit 2 ;;
 esac
@@ -24,6 +27,14 @@ case $branch in master|main) echo 'Start in a dedicated feature worktree, not th
 changes=$(git status --porcelain)
 if [ -n "$changes" ]; then echo 'Start with a clean worktree.' >&2; exit 1; fi
 command -v omp >/dev/null || { echo 'Install and configure omp before running the mission.' >&2; exit 1; }
+prompt='Run a local OSV mission. No GitHub writes, commits or pushes; leave changes for review.'
+if [ "$DEPWATCHER_MISSION_MODE" = deliver ]; then
+    gh auth status --active --hostname github.com >/dev/null
+    repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+    [ "$repo" = luisgsilva950/depwatcher ] || { echo 'Delivery requires the upstream repository.' >&2; exit 1; }
+    export DEPWATCHER_MISSION_ROOT="$root"
+    prompt='Run the GitHub delivery mission described in docs/mission.md. File distinct public cases, delegate numbered issues, and review each exact PR head before a gated merge.'
+fi
 exec omp --agent-name depwatcher-coordinator \
     --append-system-prompt "$root/.agents/roles/depwatcher-coordinator.md" \
-    'Run the bounded OSV malware mission loop. Leave any changes uncommitted for review.'
+    "$prompt"

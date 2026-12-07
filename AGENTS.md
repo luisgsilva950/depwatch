@@ -21,6 +21,6 @@ Before opening an issue, check open and closed issues for overlap. An issue defi
 
 ## Reviewing the OSV malware mission
 
-Use [the maintainer mission loop](README.md#osv-malware-mission-loop) when the question is whether the scanner detects a known OSV malware finding for a supported dependency. Project agent names must begin with `depwatcher-`. The explorer identifies evidence, the engineer writes a regression and fix in separate steps, and the coordinator owns verification and the decision to repeat. Normal feature development does not need to run this loop.
+Use the [maintainer mission loop](docs/mission.md) to evaluate OSV malware detection. Project agent names must begin with `depwatcher-`. Explorer and coordinator may file distinct evidenced issues in delivery mode. The coordinator assigns an issue to the engineer, independently validates the resulting PR and merges only its reviewed, passing revision. Local and audit-only sessions do not write to GitHub.
 
 Edit the canonical agent profiles in [`.agents/roles/`](.agents/roles/). `.omp/agents` points to that directory for native discovery; do not maintain a second copy.
