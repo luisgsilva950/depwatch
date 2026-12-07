@@ -10,11 +10,21 @@ from threading import Event
 from unittest.mock import Mock, patch
 
 
+def wait_until(ready):
+    cocoa = import_module('Foundation')
+    until = time.monotonic() + 10
+    while not ready() and time.monotonic() < until:
+        cocoa.NSRunLoop.currentRunLoop().runUntilDate_(
+            cocoa.NSDate.dateWithTimeIntervalSinceNow_(0.02)
+        )
+    if not ready():
+        raise AssertionError('Timed out waiting for the AppKit update')
+
+
 @unittest.skipUnless(sys.platform == 'darwin', 'requires AppKit')
 class OverviewWindow(unittest.TestCase):
     def test_menu_actions_and_rendered_states(self):
         ui = import_module('depwatcher.menubar')
-        cocoa = import_module('Foundation')
         app = ui.A.NSApplication.sharedApplication()
         app.setActivationPolicy_(ui.A.NSApplicationActivationPolicyAccessory)
         app.finishLaunching()
@@ -36,14 +46,6 @@ class OverviewWindow(unittest.TestCase):
         schedule.status.side_effect = lambda: dict(state)
         controller = ui.StatusMenu.alloc().init()
         controller.install(schedule, store)
-
-        def wait_until(ready):
-            until = time.monotonic() + 10
-            while not ready() and time.monotonic() < until:
-                cocoa.NSRunLoop.currentRunLoop().runUntilDate_(
-                    cocoa.NSDate.dateWithTimeIntervalSinceNow_(0.02)
-                )
-            self.assertTrue(ready())
 
         def capture(name):
             directory = os.environ.get('DEPWATCH_OVERVIEW_IMAGES')
@@ -102,7 +104,8 @@ class OverviewWindow(unittest.TestCase):
                 result = next(results)
                 if result is partial:
                     started.set()
-                    release.wait()
+                    if not release.wait(5):
+                        raise TimeoutError('News refresh not released')
                 return result
 
             with patch.object(ui.news, 'digest', side_effect=get_digest) as fetch:
@@ -125,6 +128,8 @@ class OverviewWindow(unittest.TestCase):
                     reader.refresh.performClick_(None)
                     wait_until(started.is_set)
                     self.assertFalse(reader.other.isEnabled())
+                    controller.refreshNews_(None)
+                    self.assertEqual(reader.text.string(), 'Loading today’s advisories…')
                 finally:
                     release.set()
                 wait_until(reader.refresh.isEnabled)
@@ -151,3 +156,44 @@ class OverviewWindow(unittest.TestCase):
                 reader.window.close()
         finally:
             controller.close()
+
+    @unittest.skipUnless(os.environ.get('DEPWATCH_TEST_MENUBAR') == '1', 'native menu opt-in')
+    def test_unreadable_schedule_replaces_stale_overview_until_refresh_recovers(self):
+        ui = import_module('depwatcher.menubar')
+        app = ui.A.NSApplication.sharedApplication()
+        app.setActivationPolicy_(ui.A.NSApplicationActivationPolicyAccessory)
+        app.finishLaunching()
+        state = dict(
+            config={'path': '/Demo/sample-project', 'interval': 60},
+            enabled=True,
+            loaded=True,
+            history=[],
+            report_path='/Demo/report.json',
+        )
+        schedule, store = Mock(), Mock()
+        schedule.status.side_effect = lambda: dict(state)
+        store.pending.return_value = []
+        controller = ui.StatusMenu.alloc().init()
+        controller.install(schedule, store)
+        self.addCleanup(controller.close)
+        controller.showOverview_(None)
+        overview = controller.overview
+        self.addCleanup(overview.window.close)
+        wait_until(lambda: controller.working is None)
+        self.assertIn('Enabled · every 1 min', overview.text.string())
+
+        schedule.status.side_effect = OSError('schedule unreadable')
+        overview.refresh.performClick_(None)
+        wait_until(lambda: controller.working is None)
+        error = 'Cannot read schedule: schedule unreadable'
+        self.assertEqual(overview.verdict.stringValue(), error)
+        self.assertEqual(overview.text.string(), error)
+        self.assertEqual(overview.target.stringValue(), 'Scan overview')
+        self.assertFalse(controller.run_now.isEnabled())
+
+        schedule.status.side_effect = lambda: dict(state)
+        overview.refresh.performClick_(None)
+        wait_until(lambda: controller.working is None)
+        self.assertEqual(overview.target.stringValue(), 'sample-project')
+        self.assertIn('Enabled · every 1 min', overview.text.string())
+        self.assertTrue(controller.run_now.isEnabled())

@@ -103,6 +103,29 @@ class PoetryScan(unittest.TestCase):
         self.assertEqual(queries, [('PyPI', 'demo-helper', '1')])
         self.assertEqual(report['findings'][0]['path'], ['poetry.lock', 'demo-helper@1'])
 
+    def test_explicit_public_source_is_checked_with_private_primary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, 'poetry.lock')
+            path.write_text(
+                '[metadata]\nlock-version="2.0"\n'
+                '[[package]]\nname="demo-helper"\nversion="1"\n'
+                'source={type="legacy", url="https://pypi.org/simple/", reference="public"}\n'
+            )
+            path.with_name('pyproject.toml').write_text(
+                '[tool.poetry.dependencies]\ndemo-helper={version="1", source="public"}\n'
+                '[[tool.poetry.source]]\nname="private"\nurl="https://example.invalid/simple"\n'
+                'priority="primary"\n'
+                '[[tool.poetry.source]]\nname="public"\nurl="https://pypi.org/simple/"\n'
+                'priority="explicit"\n'
+            )
+            report, queries = self.report(path, malware=False)
+        self.assertEqual(queries, [('PyPI', 'demo-helper', '1')])
+        self.assertEqual(exit_code(report), 0, report)
+        self.assertEqual(
+            [(f['id'], f['path']) for f in report['findings']],
+            [('GHSA-demo', ['poetry.lock', 'demo-helper@1'])],
+        )
+
     def test_matching_private_source_does_not_disqualify_a_separate_public_pin(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'poetry.lock'

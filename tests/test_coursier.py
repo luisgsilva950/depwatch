@@ -152,3 +152,40 @@ class CoursierAcceptance(unittest.TestCase):
         self.assertCountEqual(queries, [PARENT, LEAF])
         (hit,) = report['findings']
         self.assertFalse(any('demo-parent' in label for label in hit['path']))
+
+    def test_unreadable_as_inventory_is_not_a_clean_scan(self):
+        for text in (
+            json.dumps(self.doc | {'version': 'unknown'}),
+            json.dumps(self.doc | {'dependencies': []}),
+            '{"dependencies": [],' + json.dumps(self.doc)[1:],
+        ):
+            with self.subTest(text=text):
+                self.inventory.write_text(text)
+                code, report, queries, alerts = self.scan()
+                self.assertEqual(code, 2)
+                self.assertEqual([e['project'] for e in report['errors']], [PROJECT])
+                self.assertEqual((queries, alerts), ([], []))
+
+    def test_report_symlink_is_not_an_inventory_even_when_named_directly(self):
+        actual = self.tmp / 'actual.json'
+        self.inventory.rename(actual)
+        self.inventory.symlink_to(actual)
+        for target in (self.root, self.inventory):
+            with self.subTest(target=target.name):
+                code, report, queries, alerts = self.scan(target)
+                self.assertEqual(code, 2)
+                self.assertFalse(report['coverage']['complete'])
+                self.assertTrue(report['errors'])
+                self.assertEqual((queries, alerts), ([], []))
+
+    def test_missing_direct_dependencies_keeps_leaf_as_separate_root(self):
+        parent, leaf = self.doc['dependencies']
+        del parent['directDependencies']
+        self.inventory.write_text(json.dumps(self.doc))
+        code, report, queries, alerts = self.scan(mode='ordinary')
+        self.assertEqual(code, 2)
+        self.assertCountEqual(queries, [PARENT, LEAF])
+        self.assertEqual([s['package'] for s in report['coverage']['skipped']], [parent['coord']])
+        (hit,) = report['findings']
+        self.assertEqual((hit['id'], hit['path']), (OTHER, [PROJECT, leaf['coord']]))
+        self.assertEqual(alerts, [])

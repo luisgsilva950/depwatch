@@ -111,6 +111,27 @@ class UvScan(unittest.TestCase):
         )
         self.assertEqual(exit_code(self.report(FIXTURES / 'public/uv.lock', ['GHSA-demo'])[0]), 0)
 
+    def test_dependency_in_runtime_and_dev_group_keeps_two_occurrences_for_one_lookup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, 'uv.lock')
+            path.write_text(
+                'version=1\nrequires-python=">=3.10"\n'
+                '[[package]]\nname="root"\nsource={virtual="."}\n'
+                'dependencies=[{name="demo-helper"}]\n'
+                '[package.dev-dependencies]\ntest=[{name="demo-helper"}]\n'
+                '[[package]]\nname="demo-helper"\nversion="3"\n'
+                'source={registry="https://pypi.org/simple"}\n'
+            )
+            report, queries = self.report(path, ['GHSA-demo'])
+        self.assertEqual(exit_code(report), 0, report)
+        self.assertEqual(queries, [({'ecosystem': 'PyPI', 'name': 'demo-helper'}, '3')])
+        self.assertEqual(
+            [(f['id'], f['path']) for f in report['findings']],
+            [('GHSA-demo', ['uv.lock', 'root', 'demo-helper@3'])] * 2,
+        )
+        first, second = report['findings']
+        self.assertNotEqual(first['occurrence'], second['occurrence'])
+
     def test_partial_coverage_takes_precedence_over_malware(self):
         report, queries = self.report(FIXTURES / 'mixed', ['MAL-demo'])
         self.assertEqual(exit_code(report), 2)

@@ -30,6 +30,23 @@ class ScheduleTests(unittest.TestCase):
         self.schedule = self.Schedule(state_dir=base / 'state', launch_agents_dir=base / 'agents')
         self.config = dict(path=str(self.root), interval=3600, types=[], severities=[], tree=False)
 
+    def test_invalid_configuration_preserves_saved_settings(self):
+        self.schedule.configure(self.config)
+        for changes, reason in (
+            ({'interval': 59}, 'interval'),
+            ({'interval': 31536001}, 'interval'),
+            ({'interval': 60.5}, 'interval'),
+            ({'path': 'relative'}, 'target'),
+            ({'path': str(self.root / 'absent')}, 'target'),
+            ({'tree': 'false'}, 'options'),
+            ({'types': ['other']}, 'options'),
+            ({'severities': ['other']}, 'options'),
+        ):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.schedule.configure({**self.config, **changes})
+                self.assertEqual(json.loads(self.schedule.config_path.read_bytes()), self.config)
+
     def test_cannot_schedule_a_directory_containing_home(self):
         self.schedule.configure(self.config)
         with self.assertRaisesRegex(ValueError, 'project|manifest'):
@@ -114,6 +131,44 @@ class ScheduleTests(unittest.TestCase):
 
         with patch('depwatcher.scheduler.subprocess.run', side_effect=scan):
             self.assertEqual(self.schedule.run(), code)
+
+    def test_disappeared_project_records_incomplete_instead_of_scope_refusal(self):
+        self.schedule.configure(self.config)
+        self.root.rmdir()
+        self.assertEqual(self.schedule.run(), 2)
+        report = json.loads(self.schedule.report.read_bytes())
+        self.assertFalse(report['coverage']['complete'])
+        self.assertEqual([(row['code'], row['malware']) for row in self.history()], [(2, 0)])
+
+    def test_invalid_child_output_preserves_report_and_records_no_verdict(self):
+        self.schedule.configure({**self.config, 'tree': True})
+        self.scan_report(1, [{'type': 'malware', 'id': 'MAL-1'}])
+        previous = self.schedule.report.read_bytes()
+        for code, output, error in (
+            (9, previous, RuntimeError),
+            (0, b'', RuntimeError),
+            (0, b'{', ValueError),
+            (0, b'[]', ValueError),
+            (0, b'{"findings":{},"coverage":{}}', ValueError),
+            (0, b'{"findings":[],"coverage":null}', ValueError),
+        ):
+            with self.subTest(code=code, output=output):
+                history = self.history()
+
+                def scan(args, *, stdout, stderr, check, output=output, code=code):
+                    self.assertIn('--tree', args)
+                    stdout.write(output)
+                    stderr.write(b'child diagnostic')
+                    return subprocess.CompletedProcess(args, code)
+
+                with patch('depwatcher.scheduler.subprocess.run', side_effect=scan):
+                    with self.assertRaises(error):
+                        self.schedule.run()
+                self.assertEqual(self.schedule.report.read_bytes(), previous)
+                self.assertEqual(self.schedule.log.read_bytes(), b'child diagnostic')
+                last = json.loads(self.schedule.last.read_bytes())
+                self.assertIsNone(last['code'])
+                self.assertEqual(self.history(), [*history, {**last, 'malware': None}])
 
     def test_denied_target_identity_records_incomplete_without_starting_scan(self):
         self.schedule.configure(self.config)

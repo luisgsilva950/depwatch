@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from importlib import import_module
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 @unittest.skipUnless(sys.platform == 'darwin', 'macOS LaunchAgent')
@@ -49,6 +49,17 @@ class SaveSettings(unittest.TestCase):
         self.assertEqual(self.transitions, ['bootstrap', 'bootout'])
         self.assertFalse(self.schedule.plist.exists())
         self.assertEqual(self.schedule.status()['config']['interval'], 600)
+
+    def test_interval_edit_restarts_an_unloaded_installed_agent_once(self):
+        self.save(self.schedule, self.config, True)
+        self.loaded = False
+        self.transitions.clear()
+        edited = {**self.config, 'interval': 600}
+        self.save(self.schedule, edited, True)
+        state = self.schedule.status()
+        self.assertTrue(state['enabled'] and state['loaded'])
+        self.assertEqual(state['config'], edited)
+        self.assertEqual(self.transitions, ['bootstrap'])
 
     def test_rejected_home_draft_preserves_loaded_project_without_plist(self):
         for enabled in (True, False):
@@ -111,78 +122,101 @@ class SaveSettings(unittest.TestCase):
     'requires a logged-in macOS test session',
 )
 class NativeSettings(unittest.TestCase):
-    def test_cancel_save_and_advanced_preservation(self):
+    def setUp(self):
         ui = import_module('depwatcher.menu_settings')
-        foundation = import_module('Foundation')
         app = ui.A.NSApplication.sharedApplication()
         app.setActivationPolicy_(ui.A.NSApplicationActivationPolicyAccessory)
         app.finishLaunching()
-        icon = ui.A.NSImage.alloc().initWithSize_((32, 32))
+        self.icon = ui.A.NSImage.alloc().initWithSize_((32, 32))
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        target = temp.name
-        config = dict(
-            path=target,
+        self.target = temp.name
+        self.config = dict(
+            path=self.target,
             interval=3600,
             types=['vulnerability'],
             severities=['unknown', 'high'],
             tree=True,
         )
 
-        def interact(saved, action):
-            errors = []
+    def interact(self, saved, action, *, enabled=False, loaded=False):
+        ui = import_module('depwatcher.menu_settings')
+        foundation = import_module('Foundation')
+        app = ui.A.NSApp()
+        errors = []
 
-            def drive(timer):
-                try:
-                    panel = app.modalWindow()
-                    self.assertEqual(panel.title(), 'DepWatcher Settings')
+        def visible(view):
+            for child in view.subviews():
+                if not child.isHidden():
+                    yield child
+                    yield from visible(child)
 
-                    def visible(view):
-                        for child in view.subviews():
-                            if not child.isHidden():
-                                yield child
-                                yield from visible(child)
+        def drive(timer):
+            try:
+                panel = app.modalWindow()
+                self.assertEqual(panel.title(), 'DepWatcher Settings')
 
-                    def button(title):
-                        return next(
-                            (
-                                v
-                                for v in visible(panel.contentView())
-                                if isinstance(v, ui.A.NSButton) and v.title() == title
-                            ),
-                            None,
-                        )
-
-                    def field(label):
-                        return next(
+                def button(title):
+                    return next(
+                        (
                             v
                             for v in visible(panel.contentView())
-                            if isinstance(v, ui.A.NSTextField) and v.accessibilityLabel() == label
-                        )
+                            if isinstance(v, ui.A.NSButton) and v.title() == title
+                        ),
+                        None,
+                    )
 
-                    action(button, field)
-                except BaseException as exc:
-                    errors.append(exc)
-                    app.abortModal()
+                def field(label):
+                    return next(
+                        v
+                        for v in visible(panel.contentView())
+                        if isinstance(v, ui.A.NSTextField) and v.accessibilityLabel() == label
+                    )
 
-            def timeout(timer):
-                if not errors:
-                    errors.append(AssertionError('Settings did not dismiss its modal'))
+                action(button, field)
+            except BaseException as exc:
+                errors.append(exc)
                 app.abortModal()
 
-            timer = foundation.NSTimer.timerWithTimeInterval_repeats_block_(0.05, False, drive)
-            watchdog = foundation.NSTimer.timerWithTimeInterval_repeats_block_(2.0, True, timeout)
-            loop = foundation.NSRunLoop.currentRunLoop()
-            loop.addTimer_forMode_(timer, ui.A.NSModalPanelRunLoopMode)
-            loop.addTimer_forMode_(watchdog, ui.A.NSModalPanelRunLoopMode)
-            try:
-                result = ui.edit_settings(dict(config=saved, enabled=False, loaded=False), icon)
-            finally:
-                timer.invalidate()
-                watchdog.invalidate()
-            if errors:
-                raise errors[0]
-            return result
+        def timeout(timer):
+            if not errors:
+                errors.append(AssertionError('Settings did not dismiss its modal'))
+            app.abortModal()
+
+        timer = foundation.NSTimer.timerWithTimeInterval_repeats_block_(0.05, False, drive)
+        watchdog = foundation.NSTimer.timerWithTimeInterval_repeats_block_(2.0, True, timeout)
+        loop = foundation.NSRunLoop.currentRunLoop()
+        loop.addTimer_forMode_(timer, ui.A.NSModalPanelRunLoopMode)
+        loop.addTimer_forMode_(watchdog, ui.A.NSModalPanelRunLoopMode)
+        try:
+            result = ui.edit_settings(dict(config=saved, enabled=enabled, loaded=loaded), self.icon)
+        finally:
+            timer.invalidate()
+            watchdog.invalidate()
+        if errors:
+            raise errors[0]
+        return result
+
+    def test_advanced_filters_remain_accessible_without_system_symbols(self):
+        ui = import_module('depwatcher.menu_settings')
+
+        def interact(button, field):
+            disclosure = button('Show Advanced')
+            self.assertEqual(disclosure.toolTip(), 'Show scan filters')
+            disclosure.performClick_(None)
+            self.assertEqual(button('Hide Advanced').toolTip(), 'Hide scan filters')
+            self.assertTrue(button('Vulnerability').state())
+            button('Hide Advanced').performClick_(None)
+            self.assertIsNotNone(button('Show Advanced'))
+            self.assertIsNone(button('Vulnerability'))
+            button('Cancel').performClick_(None)
+
+        # Keep the real panel and controls; model only absence of the optional image API.
+        with patch.object(ui.A, 'NSImage', object):
+            self.assertIsNone(self.interact(self.config, interact))
+
+    def test_cancel_save_and_advanced_preservation(self):
+        config, target, interact = self.config, self.target, self.interact
 
         def cancel(button, field):
             self.assertIsNone(button('Vulnerability'))
@@ -230,3 +264,76 @@ class NativeSettings(unittest.TestCase):
             },
         )
         self.assertEqual(config['severities'], ['unknown', 'high'])
+
+    def test_mismatch_explained_and_window_close_discards_draft(self):
+        ui = import_module('depwatcher.menu_settings')
+        for enabled, issue in [(True, 'Agent is not running.'), (False, 'Agent is still running.')]:
+            with self.subTest(enabled=enabled):
+
+                def close(button, field, enabled=enabled, issue=issue):
+                    box = button('Run recurring scans')
+                    labels = [
+                        v.stringValue()
+                        for v in box.superview().subviews()
+                        if isinstance(v, ui.A.NSTextField) and not v.isHidden()
+                    ]
+                    self.assertIn(f'{issue} Save to apply this setting.', labels)
+                    self.assertEqual(bool(box.state()), enabled)
+                    box.performClick_(None)
+                    box.window().performClose_(None)
+
+                result = self.interact(self.config, close, enabled=enabled, loaded=not enabled)
+                self.assertIsNone(result)
+
+    def test_browse_keeps_cancelled_path_and_saves_chosen_manifest(self):
+        ui = import_module('depwatcher.menu_settings')
+        manifest = Path(self.target) / 'pyproject.toml'
+        manifest.touch()
+        with patch.object(ui.A, 'NSOpenPanel') as panels:
+            picker = panels.openPanel.return_value
+            picker.URL.return_value = ui.NSURL.fileURLWithPath_(str(manifest))
+
+            def browse(button, field):
+                path = field('Project folder or manifest')
+                path.setStringValue_('relative')
+                picker.runModal.return_value = ui.A.NSModalResponseCancel
+                button('Choose…').performClick_(None)
+                self.assertEqual(path.stringValue(), 'relative')
+                picker.setDirectoryURL_.assert_not_called()
+                path.setStringValue_(self.target)
+                picker.runModal.return_value = ui.A.NSModalResponseOK
+                button('Choose…').performClick_(None)
+                self.assertEqual(path.stringValue(), str(manifest))
+                self.assertEqual(picker.setDirectoryURL_.call_args.args[0].path(), self.target)
+                button('Advanced').performClick_(None)
+                button('Save').performClick_(None)
+
+            result = self.interact(self.config, browse)
+        self.assertEqual(result, ({**self.config, 'path': str(manifest)}, False))
+
+    def test_invalid_draft_explains_error_and_keeps_form_open_for_correction(self):
+        ui = import_module('depwatcher.menu_settings')
+        alert = ui.A.NSAlert.alloc().init()
+        with patch.object(ui.A, 'NSAlert') as alerts:
+            dialog = Mock(wraps=alert)
+            dialog.runModal.return_value = ui.A.NSAlertFirstButtonReturn
+            alerts.alloc.return_value.init.return_value = dialog
+
+            def correct(button, field):
+                path = field('Project folder or manifest')
+                path.setStringValue_('missing')
+                button('Save').performClick_(None)
+                self.assertEqual(alert.messageText(), 'Choose a project folder or manifest')
+                self.assertIn('absolute path', alert.informativeText())
+                path.setStringValue_(self.target)
+                interval = field('Scan interval')
+                interval.setStringValue_('tomorrow')
+                button('Save').performClick_(None)
+                self.assertEqual(alert.messageText(), 'Invalid scan interval')
+                self.assertIn('1 minute to 365 days', alert.informativeText())
+                interval.setStringValue_('2')
+                button('Save').performClick_(None)
+
+            result = self.interact(self.config, correct)
+            self.assertEqual(dialog.runModal.call_count, 2)
+        self.assertEqual(result, ({**self.config, 'interval': 7200}, False))

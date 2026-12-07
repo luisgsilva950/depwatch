@@ -140,6 +140,8 @@ class NuGetSpdxAcceptance(unittest.TestCase):
             {'name': 'other'},
             {'versionInfo': '2.0.1'},
             {'externalRefs': []},
+            {'externalRefs': None},
+            {'SPDXID': 'SPDXRef-DOCUMENT'},
             {'externalRefs': parent['externalRefs']},
             {'checksums': []},
             *({k: None} for k in ('name', 'versionInfo', 'downloadLocation')),
@@ -178,6 +180,7 @@ class NuGetSpdxAcceptance(unittest.TestCase):
             (self.hashfile, None),
             (self.hashfile, 'not a hash'),
             (self.hashfile, metadata['contentHash']),
+            (self.hashfile, 'A' * 88),  # Base64, but not a 64-byte digest.
         ):
             with self.subTest(path=path.name, replacement=replacement):
                 if replacement is None:
@@ -222,7 +225,12 @@ class NuGetSpdxAcceptance(unittest.TestCase):
 
     def test_malformed_or_unsupported_inventory(self):
         doc = json.loads(self.inventory.read_text())
-        for inventory in ('{', json.dumps(doc | {'spdxVersion': 'SPDX-2.2'})):
+        for inventory in (
+            '{',
+            json.dumps(doc | {'spdxVersion': 'SPDX-2.2'}),
+            json.dumps(doc | {'packages': []}),
+            '{"packages": [],' + json.dumps(doc)[1:],
+        ):
             with self.subTest(version=inventory[:20]):
                 self.inventory.write_text(inventory)
                 code, report, queries, alerts = self.scan()
@@ -243,3 +251,22 @@ class NuGetSpdxAcceptance(unittest.TestCase):
         (hit,) = report['findings']
         self.assertEqual(hit['occurrence'], 'SPDXRef-leaf')
         self.assertFalse(any('demo.parent' in label for label in hit['path']))
+
+    def test_malformed_relationships_preserve_coordinates_without_inventing_paths(self):
+        doc = json.loads(self.inventory.read_text())
+        edge = doc['relationships'][1]
+        for relationships in (
+            {},
+            [None],
+            [edge | {'relatedSpdxElement': 'SPDXRef-absent'}],
+            [edge | {'relationshipType': 'OTHER'}],
+        ):
+            with self.subTest(relationships=relationships):
+                self.inventory.write_text(json.dumps(doc | {'relationships': relationships}))
+                code, report, queries, alerts = self.scan(mode='ordinary')
+                self.assertEqual(code, 2)
+                self.assertFalse(report['coverage']['complete'])
+                self.assertCountEqual(queries, [PARENT, LEAF])
+                (hit,) = report['findings']
+                self.assertEqual((hit['id'], hit['path']), (OTHER, []))
+                self.assertEqual(alerts, [])

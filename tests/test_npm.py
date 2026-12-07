@@ -68,6 +68,10 @@ class NpmLockTest(unittest.TestCase):
         for overrides in (
             {'private': True},
             {'resolved': None},
+            {'resolved': 'file:../local.tgz'},
+            {'resolved': 'https://[::1'},
+            {'resolved': 'http://registry.npmjs.org/a/-/a-1.2.3.tgz'},
+            {'version': 'latest'},
             {'resolved': 'git+https://example.com/pkg.git'},
             {'resolved': 'https://registry.npmjs.org.evil.test/a/-/a-1.2.3.tgz'},
             {'resolved': 'https://registry.npmjs.org/b/-/b-1.2.3.tgz'},
@@ -152,3 +156,47 @@ class NpmLockTest(unittest.TestCase):
         self.assertTrue(self.scan({}, version=1).errors)
         self.assertTrue(self.scan([]).errors)
         self.assertTrue(self.scan({}).errors)
+
+    def test_workspace_patterns_control_implicit_roots_not_link_targets(self):
+        loc, target = 'node_modules/app', 'packages/app'
+        for patterns, is_root in (
+            ({'packages': ['packages/*']}, True),
+            (['examples/*'], False),
+            ('packages/*', False),
+        ):
+            with self.subTest(patterns=patterns):
+                graph = self.scan(
+                    {
+                        '': {'workspaces': patterns},
+                        loc: {'link': True, 'resolved': target},
+                        target: {'dependencies': {'child': '*'}},
+                        'node_modules/child': package('child'),
+                    }
+                )
+                self.assertEqual(loc in graph.edges.get('', ()), is_root)
+                self.assertEqual(graph.edges[loc], {target})
+                self.assertEqual(graph.edges[target], {'node_modules/child'})
+                self.assertEqual(bool(graph.skipped), not is_root)
+
+    def test_invalid_slots_do_not_hide_public_dependency(self):
+        entries = {
+            '': {'dependencies': {'ok': '*', 'local': '*', 'bundle': '*', 'bad': None}},
+            'node_modules/ok': package('ok'),
+            'node_modules/local': {'link': True, 'resolved': 'packages/missing'},
+            'node_modules/bundle': {'inBundle': True, 'version': '1.0.0'},
+            'node_modules/@scope': {},
+        }
+        graph = self.scan(entries)
+        self.assertEqual(
+            [node.coord for node in graph.nodes.values() if node.coord],
+            [Coord('npm', 'ok', '1.2.3')],
+        )
+        skips = [(s['package'], s['reason']) for s in graph.skipped if s['incomplete']]
+        for slot, reason in (
+            ('', 'malformed dependencies dependency: bad'),
+            ('node_modules/local', 'unresolved local link'),
+            ('node_modules/bundle', 'does not identify its distributing package'),
+            ('node_modules/@scope', 'invalid installed package location'),
+        ):
+            self.assertTrue(any(loc == slot and reason in why for loc, why in skips), skips)
+        self.assertNotIn('node_modules/local', graph.edges)
