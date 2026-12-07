@@ -125,7 +125,9 @@ Scan a Pipenv project with `depwatcher scan path/to/Pipfile.lock` or pass its di
 
 ## macOS menu bar and scheduled scans
 
-Run `depwatcher menubar` in a logged-in macOS session. Click the **shield with an eye** near the clock to see the latest verdict, pending alerts, and run history. Leave the app running to keep the icon visible.
+Run `depwatcher menubar --background` in a logged-in macOS session to open the **shield with an eye** near the clock and get your terminal prompt back. You can close the terminal. Repeating the command reuses the background menu; select **Quit DepWatcher** from the menu to stop it. This command does not enable scans or install a login item.
+
+For a foreground session (for example, to see diagnostics), use `depwatcher menubar` without the flag.
 
 <img src="docs/images/v0.4.0/menubar-history.png" width="360" alt="DepWatcher shield with badge 2 above the open menu. The latest scan found malware; the chart distinguishes clean, incomplete, and failed runs.">
 
