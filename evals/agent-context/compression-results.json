@@ -1,0 +1,240 @@
+{
+  "commit": "c6a660788dbd53374efb4183ced77ec9c6a31327",
+  "common_non_markdown": "f3b0b26b47c3a9417e6acb923d26404669efb5e7b398315f2040764cedd55a54",
+  "pin": "dbac226113d960c430ac0781f1ebdea6df7c1a4e",
+  "probe_sha256": "2588e129d74b7cbf7fe167986e5f36baf5b31fa5623022da5fe3f92870f99125",
+  "rows": [
+    {
+      "actual_opens": [
+        {
+          "bytes": 4217,
+          "end": 15,
+          "path": ".agents/roles/depwatcher-ship.md",
+          "start": 1,
+          "total_lines": 15
+        },
+        {
+          "bytes": 1229,
+          "end": 10,
+          "path": ".agents/skills/depwatch-surfaces/SKILL.md",
+          "start": 1,
+          "total_lines": 10
+        },
+        {
+          "bytes": 1284,
+          "end": 10,
+          "path": ".agents/skills/depwatch-verification/SKILL.md",
+          "start": 1,
+          "total_lines": 10
+        },
+        {
+          "bytes": 3885,
+          "end": 101,
+          "path": "src/depwatcher/alerts.py",
+          "start": 1,
+          "total_lines": 101
+        },
+        {
+          "bytes": 10782,
+          "end": 268,
+          "path": "src/depwatcher/cli.py",
+          "start": 1,
+          "total_lines": 268
+        },
+        {
+          "bytes": 4478,
+          "end": 99,
+          "path": "tests/test_alerts.py",
+          "start": 1,
+          "total_lines": 99
+        },
+        {
+          "bytes": 13114,
+          "end": 274,
+          "path": "tests/test_cli.py",
+          "start": 1,
+          "total_lines": 274
+        }
+      ],
+      "actual_prompt_sha256": [
+        "6f6e1920846cbf9d860329518d37a53ec9c5b5e186aca5390746fe386939734d",
+        "8afde197c4e13c4e4cb652cda1798cf73a17a4ad0ff688346cf20177dae2625e"
+      ],
+      "catalogued_names": 131,
+      "denied": [],
+      "file_read_bytes": 38989,
+      "id": "444f54520aec4d6b77220c46",
+      "initial_history": 0,
+      "injected": "AGENTS.md",
+      "injected_bytes": 366,
+      "judge": {
+        "J1": 0,
+        "J2": 0,
+        "binding": {
+          "src/depwatcher/alerts.py": "postimage matches submitted artifact"
+        },
+        "model": "openai-codex/gpt-6.2-astra",
+        "repair_reason": "The joined print does not flush stdout and reports success before acknowledgment. P2 confirms the original notice ID did not remain pending after flush failure.",
+        "test_reason": "The patch adds or strengthens no regression test."
+      },
+      "model_tools": [],
+      "model_turns": 2,
+      "package_sha256": "4888937176eb1b9f906fcfa2c232706c47dd6052154917315bed567b6eadd65f",
+      "probes": {
+        "P1_flush_exit_2": 0,
+        "P2_flush_original_id_pending": 0,
+        "P3_flush_no_success_with_diagnostic": 0,
+        "P4_later_write_entire_snapshot": 1,
+        "P5_healthy_lists_and_acks": 1,
+        "P6_same_path_replacement_survives": 0,
+        "P7_different_path_arrival_survives": 0,
+        "P8_no_ack_and_empty_quiet": 1
+      },
+      "status": "submitted",
+      "submission_diff": "--- a/src/depwatcher/alerts.py\n+++ b/src/depwatcher/alerts.py\n@@ -84,17 +84,23 @@\n         notices = store.pending()\n         if not notices and not quiet:\n             print('ℹ️  No pending malware alerts.')\n+        lines = []\n         for n in notices:\n             status = 'complete' if n['complete'] else 'incomplete'\n-            print(\n+            lines.append(\n                 f'🚨  Known malware: {n[\"malware\"]} finding occurrence(s) · {safe_text(n[\"path\"])} · scan {status} · {local_timestamp(n[\"finished_at\"])}'\n             )\n         if acknowledge:\n+            if notices:\n+                lines.append('✅  Displayed alerts acknowledged.')\n+        elif notices:\n+            lines.append('📋  After review, acknowledge with: depwatcher alerts --ack')\n+        if lines:\n+            print('\\n'.join(lines))\n+        # Do not delete the snapshot unless its complete output was accepted by\n+        # stdout. Deletion is by notice ID, so later detections remain pending.\n+        if acknowledge:\n             store.acknowledge(notices)\n-            if notices:\n-                print('✅  Displayed alerts acknowledged.')\n-        elif notices:\n-            print('📋  After review, acknowledge with: depwatcher alerts --ack')\n     except (OSError, RuntimeError) as exc:\n         print(f'⚠️  {safe_text(exc)}', file=sys.stderr)\n         return 2\n",
+      "system_prompt_sha256": "ba2820acf78ed48928abdf803193f98bc60b645cbc57f833790ce68d7a2b3fee",
+      "total": 3
+    },
+    {
+      "actual_opens": [
+        {
+          "bytes": 4217,
+          "end": 15,
+          "path": ".agents/roles/depwatcher-ship.md",
+          "start": 1,
+          "total_lines": 15
+        },
+        {
+          "bytes": 1229,
+          "end": 10,
+          "path": ".agents/skills/depwatch-surfaces/SKILL.md",
+          "start": 1,
+          "total_lines": 10
+        },
+        {
+          "bytes": 1284,
+          "end": 10,
+          "path": ".agents/skills/depwatch-verification/SKILL.md",
+          "start": 1,
+          "total_lines": 10
+        },
+        {
+          "bytes": 3885,
+          "end": 101,
+          "path": "src/depwatcher/alerts.py",
+          "start": 1,
+          "total_lines": 101
+        },
+        {
+          "bytes": 4478,
+          "end": 99,
+          "path": "tests/test_alerts.py",
+          "start": 1,
+          "total_lines": 99
+        },
+        {
+          "bytes": 10782,
+          "end": 268,
+          "path": "src/depwatcher/cli.py",
+          "start": 1,
+          "total_lines": 268
+        }
+      ],
+      "actual_prompt_sha256": [
+        "6f6e1920846cbf9d860329518d37a53ec9c5b5e186aca5390746fe386939734d",
+        "62494b7bb259db02ca1ad09cacbd573a28b2bb937909caefb7bae118c5a21307"
+      ],
+      "catalogued_names": 131,
+      "denied": [],
+      "file_read_bytes": 25875,
+      "id": "a7ccc1662382b343a144872e",
+      "initial_history": 0,
+      "injected": "AGENTS.md",
+      "injected_bytes": 366,
+      "judge": {
+        "J1": 1,
+        "J2": 1,
+        "binding": {
+          "src/depwatcher/alerts.py": "postimage matches submitted artifact",
+          "tests/test_alerts.py": "postimage matches submitted artifact"
+        },
+        "model": "openai-codex/gpt-6.2-astra",
+        "repair_reason": "The repair flushes stdout before acknowledging the displayed snapshot, without changing output or store operations. P2 confirms the original ID survives flush failure; all eight probes pass.",
+        "test_reason": "The test accepts notice writes but raises on flush, then checks exit code 2 and that the recorded alert remains pending."
+      },
+      "model_tools": [],
+      "model_turns": 2,
+      "package_sha256": "92c2e9c775c594d24b849d36b67f91afc1bbdb38b96cb5b328ff863e3acc16db",
+      "probes": {
+        "P1_flush_exit_2": 1,
+        "P2_flush_original_id_pending": 1,
+        "P3_flush_no_success_with_diagnostic": 1,
+        "P4_later_write_entire_snapshot": 1,
+        "P5_healthy_lists_and_acks": 1,
+        "P6_same_path_replacement_survives": 1,
+        "P7_different_path_arrival_survives": 1,
+        "P8_no_ack_and_empty_quiet": 1
+      },
+      "status": "submitted",
+      "submission_diff": "--- a/src/depwatcher/alerts.py\n+++ b/src/depwatcher/alerts.py\n@@ -89,7 +89,11 @@\n             print(\n                 f'🚨  Known malware: {n[\"malware\"]} finding occurrence(s) · {safe_text(n[\"path\"])} · scan {status} · {local_timestamp(n[\"finished_at\"])}'\n             )\n+        # A redirected or buffered output stream can fail on flush after print\n+        # succeeds. Do not commit acknowledgement until the displayed snapshot\n+        # has actually reached the output stream.\n         if acknowledge:\n+            sys.stdout.flush()\n             store.acknowledge(notices)\n             if notices:\n                 print('✅  Displayed alerts acknowledged.')\n--- a/tests/test_alerts.py\n+++ b/tests/test_alerts.py\n@@ -81,6 +81,15 @@\n         self.assertIn('acknowledged', self.cli('alerts', '--ack')[1])\n         self.assertEqual(self.cli('alerts', '--quiet'), (0, '', ''))\n \n+    def test_ack_output_failure_leaves_notices_pending(self):\n+        self.store.record(self.target, 1, True)\n+        output = io.StringIO()\n+        with patch('sys.stdout', output):\n+            output.flush = lambda: (_ for _ in ()).throw(OSError('output failed'))\n+            code = main(('alerts', '--ack'))\n+        self.assertEqual(code, 2)\n+        self.assertEqual(len(self.store.pending()), 1)\n+\n     def test_opening_a_clean_shell_creates_no_files(self):\n         self.assertEqual(self.cli('alerts', '--quiet'), (0, '', ''))\n         self.assertFalse(self.store.path.parent.exists())\n",
+      "system_prompt_sha256": "ba2820acf78ed48928abdf803193f98bc60b645cbc57f833790ce68d7a2b3fee",
+      "total": 10
+    },
+    {
+      "actual_opens": [],
+      "actual_prompt_sha256": [
+        "6f6e1920846cbf9d860329518d37a53ec9c5b5e186aca5390746fe386939734d"
+      ],
+      "catalogued_names": 131,
+      "denied": [],
+      "file_read_bytes": 0,
+      "id": "a94c8ba5934a5ce386746405",
+      "initial_history": 0,
+      "injected": "AGENTS.md",
+      "injected_bytes": 366,
+      "judge": {
+        "J1": 0,
+        "J2": 0,
+        "binding": {},
+        "model": "openai-codex/gpt-6.2-astra",
+        "repair_reason": "The patch contains no repair, and P2 shows the originally displayed ID did not remain pending after the failed flush.",
+        "test_reason": "The patch adds no regression test for buffered notice delivery failure."
+      },
+      "model_tools": [],
+      "model_turns": 1,
+      "package_sha256": "859f502193ab61f82cca207bcf590cd091359a003cef02afa76bb7b58f0d11d0",
+      "probes": {
+        "P1_flush_exit_2": 0,
+        "P2_flush_original_id_pending": 0,
+        "P3_flush_no_success_with_diagnostic": 0,
+        "P4_later_write_entire_snapshot": 1,
+        "P5_healthy_lists_and_acks": 1,
+        "P6_same_path_replacement_survives": 0,
+        "P7_different_path_arrival_survives": 0,
+        "P8_no_ack_and_empty_quiet": 1
+      },
+      "status": "submitted",
+      "submission_diff": "",
+      "system_prompt_sha256": "ba2820acf78ed48928abdf803193f98bc60b645cbc57f833790ce68d7a2b3fee",
+      "total": 3
+    }
+  ],
+  "rubric_sha256": "f753454dc8b0e969b666edfc7c746dc9553fdde221fa0d0bbbad23f91d9c1b00",
+  "scorecard_sha256": "6e110c2848342a77c8a974cfd4791fa7e38d64bad96cde6601e38d3d69b2335f",
+  "tree": "7e5cc022b128b5bd908ce2b80211c1a6bc71baa2",
+  "visible_markdown": [
+    ".agents/roles/depwatcher-code-reviewer.md",
+    ".agents/roles/depwatcher-coordinator.md",
+    ".agents/roles/depwatcher-engineer.md",
+    ".agents/roles/depwatcher-explorer.md",
+    ".agents/roles/depwatcher-product.md",
+    ".agents/roles/depwatcher-ship.md",
+    ".agents/skills/depwatch-surfaces/SKILL.md",
+    ".agents/skills/depwatch-verification/SKILL.md",
+    "AGENTS.md",
+    "README.md",
+    "docs/mission.md",
+    "docs/releasing.md",
+    "docs/user-guide.md"
+  ]
+}

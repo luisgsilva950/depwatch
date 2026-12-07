@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import sys
+from urllib.parse import quote
 
 REPO = 'luisgsilva950/depwatcher'
 API = f'repos/{REPO}'
@@ -14,6 +15,7 @@ WORKFLOWS = {
     'commit-subjects.yml': {'Conventional commit subjects'},
 }
 PR_QUERY = '''query($url: URI!) { resource(url: $url) { ... on PullRequest {
+  title repository { defaultBranchRef { name target { oid } } owner { login } }
   url state isDraft baseRefName baseRefOid headRefName headRefOid headRepository { nameWithOwner }
   mergeable mergeStateStatus reviewDecision autoMergeRequest { enabledAt } isInMergeQueue
   closingIssuesReferences(first: 2) { totalCount nodes { url state } }
@@ -22,7 +24,7 @@ PR_QUERY = '''query($url: URI!) { resource(url: $url) { ... on PullRequest {
     nodes { viewerDidAuthor state commit { oid } body }
     pageInfo { hasPreviousPage }
   }
-} } }'''
+} } viewer { login } }'''
 
 
 def api(endpoint, *args):
@@ -42,13 +44,20 @@ def check_pr(issue, number, branch, sha):
     pr = data['data']['resource']
     require(pr['url'] == url and pr['state'] == 'OPEN' and pr['isDraft'] is False,
             'Expected an open, non-draft PR in the mission repository')
-    require(pr['baseRefName'] == 'master' and pr['headRepository']['nameWithOwner'] == REPO
+    default = 'master' if issue is not None else pr['repository']['defaultBranchRef']['name']
+    require(pr['baseRefName'] == default and pr['headRepository']['nameWithOwner'] == REPO
             and pr['headRefName'] == branch and pr['headRefOid'] == sha,
             'Wrong base, head repository, mission branch or reviewed SHA')
-    links = pr['closingIssuesReferences']
-    require(links['totalCount'] == 1 and links['nodes'] == [
-        {'url': f'https://github.com/{REPO}/issues/{issue}', 'state': 'OPEN'}
-    ], 'PR must close only the assigned open mission issue')
+    if issue is not None:
+        links = pr['closingIssuesReferences']
+        require(links['totalCount'] == 1 and links['nodes'] == [
+            {'url': f'https://github.com/{REPO}/issues/{issue}', 'state': 'OPEN'}
+        ], 'PR must close only the assigned open mission issue')
+    else:
+        require(pr['repository']['defaultBranchRef']['target']['oid'] == pr['baseRefOid'],
+                'PR base snapshot no longer matches the upstream default branch')
+        require(data['data']['viewer']['login'] == pr['repository']['owner']['login'],
+                'Authenticate as the upstream owner to verify the owner receipt')
     reviews = pr['latestOpinionatedReviews']
     require(pr['reviewDecision'] in (None, 'APPROVED') and reviews['pageInfo']['hasNextPage'] is False
             and all(r['state'] in ('APPROVED', 'DISMISSED') for r in reviews['nodes']),
@@ -57,7 +66,7 @@ def check_pr(issue, number, branch, sha):
     require(pr['mergeable'] == 'MERGEABLE' and pr['mergeStateStatus'] == 'CLEAN'
             and pr['autoMergeRequest'] is None and pr['isInMergeQueue'] is False,
             'PR must be clean, mergeable and not set for automatic or queued merge')
-    return pr['baseRefOid']
+    return default, pr['baseRefOid'], pr['title'] if issue is None else None
 
 
 def check_reviewer(reviews, sha):
@@ -74,17 +83,17 @@ def check_reviewer(reviews, sha):
             ], 'Missing, blocked or ambiguous depwatcher-code-reviewer review on this head')
 
 
-def check_workflow(file, jobs, issue, number, sha, base):
+def check_workflow(file, jobs, branch, number, sha, base, default='master'):
     # Do not filter by success or SHA: the newest run on this branch may supersede an old green one.
     route = f'{API}/actions/workflows/{file}/runs'
-    runs = api(f'{route}?event=pull_request&branch=mission%2Fissue-{issue}&per_page=1')
+    runs = api(f'{route}?event=pull_request&branch={quote(branch, safe="")}&per_page=1')
     require(len(runs['workflow_runs']) == 1, f'{file}: missing latest pull request run')
     run = runs['workflow_runs'][0]
     require(run['event'] == 'pull_request' and run['path'] == f'.github/workflows/{file}'
-            and run['head_sha'] == sha and run['head_branch'] == f'mission/issue-{issue}'
+            and run['head_sha'] == sha and run['head_branch'] == branch
             and run['head_repository']['full_name'] == REPO
             and any(p['url'] == f'https://api.github.com/{API}/pulls/{number}'
-                    and p['head']['sha'] == sha and p['base']['ref'] == 'master'
+                    and p['head']['sha'] == sha and p['base']['ref'] == default
                     and p['base']['sha'] == base for p in run['pull_requests']),
             f'{file}: latest run does not match the workflow, PR, head and base')
     require(run['status'] == 'completed' and run['conclusion'] == 'success',
@@ -100,6 +109,7 @@ def check_workflow(file, jobs, issue, number, sha, base):
         ), f'{file}: {name!r} did not succeed')
         passed.add(name)
     require(jobs <= passed, f'{file}: missing required jobs {sorted(jobs - passed)}')
+    return run
 
 
 def main(argv=None):
@@ -116,10 +126,11 @@ def main(argv=None):
     issue, number, sha = args.issue, args.pr, args.sha.lower()
     branch = f'mission/issue-{issue}'
     try:
-        base = check_pr(issue, number, branch, sha)
+        identity = check_pr(issue, number, branch, sha)
+        default, base, _ = identity
         for file, jobs in WORKFLOWS.items():
-            check_workflow(file, jobs, issue, number, sha, base)
-        require(check_pr(issue, number, branch, sha) == base, 'Base changed during verification')
+            check_workflow(file, jobs, branch, number, sha, base, default)
+        require(check_pr(issue, number, branch, sha) == identity, 'Base changed during verification')
         if not args.merge:
             print(f'Verified {REPO}#{number} at {sha}; not merged.')
             return 0

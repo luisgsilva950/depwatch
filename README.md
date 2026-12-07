@@ -79,6 +79,8 @@ Start the menu with `depwatcher menubar --background`. Click the shield-and-eye 
 
 See [development and releases](docs/releasing.md) for local checks, desktop verification, versioning and Homebrew promotion.
 
+For a new implementation, delegate to `depwatcher-ship` in OMP. To explicitly request delivery from a trusted checkout: `omp --agent-name depwatcher-ship --append-system-prompt .agents/roles/depwatcher-ship.md 'Ship: <requested change>'`. This is separate from the OSV discovery mission.
+
 ### OSV malware mission loop
 
 Use the [mission guide](docs/mission.md) to investigate a supported package version against an OSV malware advisory. This is a maintainer workflow, not part of a scan or CI.

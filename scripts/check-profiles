@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Check the repository's OMP discovery and declared capability contracts."""
+
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+SHIP = 'depwatcher-ship'
+HANDOFFS = {'depwatcher-product', 'depwatcher-engineer', 'depwatcher-code-reviewer'}
+READ = {'read', 'grep', 'glob'}
+# The reviewer needs bash to post COMMENT reviews. This checks declarations;
+# it does not constrain shell commands, GitHub credentials, or approval rights.
+TOOL_LIMITS = {'depwatcher-product': READ, 'depwatcher-code-reviewer': READ | {'bash'}}
+PROJECT_TOOLS = READ | {'bash', 'edit', 'write', 'eval', 'task', 'wait'}
+
+
+class ProfileLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        mapping = super().construct_mapping(node, deep)
+        if len(mapping) != len(node.value):
+            raise ValueError('duplicate YAML key')
+        return mapping
+
+
+def frontmatter(path):
+    with path.open(encoding='utf-8') as stream:
+        if stream.readline().rstrip('\n') == '---':
+            lines = []
+            for line in stream:
+                if line.rstrip('\n') == '---':
+                    data = yaml.load(''.join(lines), Loader=ProfileLoader)
+                    if isinstance(data, dict):
+                        return data
+                    break
+                lines.append(line)
+    raise ValueError('expected a YAML frontmatter mapping between --- lines')
+
+
+def names(data, key):
+    values = data.get(key)
+    if not isinstance(values, list) or not values or not all(isinstance(v, str) for v in values):
+        raise ValueError(f'{key} must be an explicit nonempty list of names')
+    result = set(values)
+    if len(result) != len(values):
+        raise ValueError(f'{key} contains duplicate names')
+    return result
+
+
+def check(root):
+    roles = root / '.agents/roles'
+    link = root / '.omp/agents'
+    if not roles.is_dir() or roles.is_symlink() or roles.parent.is_symlink():
+        raise ValueError('.agents/roles must be the canonical directory')
+    if link.parent.is_symlink() or not link.is_symlink() or link.readlink() != Path('../.agents/roles'):
+        raise ValueError('.omp/agents must be a relative symlink to ../.agents/roles')
+
+    profiles = {}
+    for path in sorted(roles.glob('*.md')):
+        try:
+            if path.is_symlink() or not path.is_file():
+                raise ValueError('expected a regular profile file')
+            data = frontmatter(path)
+            name = data.get('name')
+            if name != path.stem or not re.fullmatch(r'depwatcher-[a-z0-9]+(?:-[a-z0-9]+)*', name):
+                raise ValueError('name must match the filename and use depwatcher-<role>')
+            # Matching distinct filenames makes duplicate profile names impossible.
+            tools = names(data, 'tools')
+            forbidden = tools - TOOL_LIMITS.get(name, PROJECT_TOOLS)
+            if forbidden:
+                raise ValueError(f'unsupported tools: {", ".join(sorted(forbidden))}')
+            spawns = names(data, 'spawns') if 'spawns' in data else set()
+            if spawns and 'task' not in tools:
+                raise ValueError('handoffs require the task tool')
+            if name == SHIP and spawns != HANDOFFS:
+                raise ValueError('ship spawns must declare exactly the required handoffs')
+            profiles[name] = spawns
+        except (ValueError, yaml.YAMLError) as exc:
+            raise ValueError(f'{path.name}: {exc}') from exc
+
+    if SHIP not in profiles:
+        raise ValueError(f'missing required role: {SHIP}')
+    for name, spawns in profiles.items():
+        if unknown := spawns - profiles.keys():
+            raise ValueError(f'{name}: unknown spawns: {", ".join(sorted(unknown))}')
+
+
+if __name__ == '__main__':
+    try:
+        check(Path.cwd())
+    except (ValueError, OSError) as exc:
+        sys.exit(str(exc))

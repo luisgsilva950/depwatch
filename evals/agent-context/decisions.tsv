@@ -1,0 +1,20 @@
+path	baseline_bytes	current_bytes	R	M	J	decision
+.agents/roles/depwatcher-code-reviewer.md	3035	2433	2	20	15	Remove duplicated mechanical receipt rules; retain independent judgment and local versus public authority.
+.agents/roles/depwatcher-coordinator.md	6009	5135	7	53	15	Remove repeated receipt and merge checks; retain phase decisions, trust boundaries and operator authority.
+.agents/roles/depwatcher-engineer.md	3680	3178	4	32	13	Remove duplicate gate instructions; retain phase-specific authority and evidence handoff.
+.agents/roles/depwatcher-explorer.md	2415	2360	1	20	12	Remove duplicated routing; retain inert evidence requirements and audit-only policy.
+.agents/roles/depwatcher-product.md	1039	1039	0	9	7	Retain product acceptance authority; a profile is a callable public entry point, not always-on guidance.
+.agents/roles/depwatcher-ship.md	4217	2529	2	45	9	Declare allowed delegates; replace machine-checkable delivery mechanics with scripts/ship-merge preflight. Product acceptance and authority remain human judgments.
+.agents/skills/conventional-commits/SKILL.md	1895	1083	7	8	11	Remove duplicate subject grammar and workflow narration; retain semantic type choice and hook safety.
+.agents/skills/depwatch-coverage-audit/SKILL.md	6170	4438	14	24	18	Move workflow details to human runbook. Validate exact module list and missing arcs in scripts/coverage-gaps.
+.agents/skills/depwatch-coverage-tests/SKILL.md	3749	3749	1	18	14	Retain specialized callable skill; the larger routing set won. This experiment did not identify its marginal value.
+.agents/skills/depwatch-release/SKILL.md	1190	1190	3	7	3	Retain specialized callable skill; the larger routing set won. This experiment did not identify its marginal value.
+.agents/skills/depwatch-scanner/SKILL.md	1192	1192	5	8	1	Retain specialized callable skill; the larger routing set won. This experiment did not identify its marginal value.
+.agents/skills/depwatch-surfaces/SKILL.md	1229	1229	1	12	7	Retain specialized callable skill; the larger routing set won. This experiment did not identify its marginal value.
+.agents/skills/depwatch-verification/SKILL.md	1284	1145	3	10	3	Replace repeated threshold text with pointers to the exact-commit gate and real Zsh test; retain platform caveats.
+.omp/agents	16	16	0	0	0	Tracked symlink, not instruction text. Profile lint checks its canonical destination.
+AGENTS.md	3364	1986	3	22	21	Keep seven domain routes, contributor language, privacy, authorization and issue judgment. Move the invocation to the human README; delegate mechanical gates to the preflight.
+README.md	6913	7202	7	18	6	Human entry point: retain usage, add the explicit ship invocation removed from injected context.
+docs/mission.md	6260	5206	7	10	21	Keep operator authority and workflow; replace duplicate receipt and merge mechanics with executable preflight references.
+docs/releasing.md	5881	6732	17	4	12	Keep human operator procedures and put coverage provenance and inventory commands here rather than in injected context.
+docs/user-guide.md	20950	20950	9	53	9	Retain human-facing product documentation; an alert coding task did not test its consumer.
