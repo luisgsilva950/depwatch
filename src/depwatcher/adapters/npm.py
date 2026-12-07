@@ -58,18 +58,13 @@ def public_coordinate(record, name):
         return None, 'Git dependency without verified public npm coordinates.'
     if url.scheme == 'file' or (not url.scheme and resolved.startswith(('.', '/'))):
         return None, 'Artifact comes from a local source.'
-    if (
-        url.scheme in ('http', 'https')
-        and url.netloc.lower() != 'registry.npmjs.org'
-        and '/-/' in url.path
-    ):
+    authority = url.netloc.lower()
+    public_registry = authority == 'registry.npmjs.org' or (
+        url.scheme == 'https' and authority == 'registry.npmjs.org:443'
+    )
+    if url.scheme in ('http', 'https') and not public_registry and '/-/' in url.path:
         return None, 'Tarball comes from a private or alternative registry.'
-    if (
-        url.scheme != 'https'
-        or url.netloc.lower() != 'registry.npmjs.org'
-        or url.query
-        or url.fragment
-    ):
+    if url.scheme != 'https' or not public_registry or url.query or url.fragment:
         return None, 'Cannot attribute the source URL to the public npm registry.'
     if (
         not isinstance(name, str)
