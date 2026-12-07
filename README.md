@@ -247,6 +247,27 @@ CI runs on branch pushes and on opened, updated, or reopened pull requests, incl
 
 CI checks Ruff, runs fixture-based tests on Linux and macOS, and checks clean installs of both distribution formats. The desktop smoke check is separate: run `make gui-smoke` in a logged-in macOS desktop session. A successful hosted job with skipped AppKit tests is not evidence that the desktop check passed.
 
+### OSV malware mission loop
+
+This opt-in developer workflow asks: **for a supported manifest containing an affected public package version, does DepWatcher surface the OSV malware advisory and the right exit code?** It uses [omp](https://github.com/can1357/oh-my-pi) agents; it is not part of `depwatcher scan`, the menu bar, or GitHub Actions.
+
+With `git`, `uv`, and a configured `omp` model provider, start in a disposable worktree so a proposed fix cannot overwrite your current work:
+
+```sh
+git worktree add -b review/osv-mission ../depwatcher-mission HEAD
+cd ../depwatcher-mission
+uv sync --locked
+scripts/mission-loop                 # interactive; model calls may incur costs
+```
+
+For a read-only investigation, `scripts/mission-loop --audit-only` launches just the explorer, with no shell, edit, or delegation tools. To run only the fixture checks, use `scripts/mission-loop --check` (no model or live OSV queries).
+
+- [`depwatcher-explorer`](.agents/roles/depwatcher-explorer.md) traces one supported input to its OSV lookup and report. It hands off a specific gap, a scoped no-gap result, or missing evidence.
+- [`depwatcher-engineer`](.agents/roles/depwatcher-engineer.md) first writes a focused failing test, then changes the scanner **only after** the coordinator confirms the failure. It never needs a malicious package: use advisory metadata and controlled resolver/OSV responses.
+- [`depwatcher-coordinator`](.agents/roles/depwatcher-coordinator.md) verifies the same test before and after the fix, runs the relevant adapter tests and the fixture checks, then sends the updated tree back to the explorer. It stops on no gap, missing evidence, a failed repair, or after three exploration rounds.
+
+Review the final case ledger and diff before committing. No automatic publication. A passing run is evidence for the tested coordinates and behaviors, not proof that OSV lists every malicious package.
+
 ### Daily security news
 
 Run `depwatcher news` or choose **Security news…** in the macOS shield menu to read advisories published today in your local time zone. Both use the [GitHub global security advisories API](https://docs.github.com/en/rest/security-advisories/global-advisories) across the ecosystems in its reviewed and malware feeds. The digest groups shared advisory identifiers and reports partial coverage if either feed fails. Use **Refresh** in the window or rerun the command to update. Reading news does not require a project.

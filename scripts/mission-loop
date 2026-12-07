@@ -1,0 +1,29 @@
+#!/bin/sh
+# Maintainer tool. Does not run as part of dependency scans or CI.
+set -eu
+root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
+cd "$root"
+usage='Usage: scripts/mission-loop [--audit-only | --check]'
+[ "$#" -le 1 ] || { echo "$usage" >&2; exit 2; }
+case ${1-} in
+    --help|-h) echo "$usage"; exit 0 ;;
+    --check)
+        cd tests
+        uv run --project "$root" --locked --offline python -m unittest -v \
+            test_acceptance test_osv test_filters
+        exit 0 ;;
+    --audit-only)
+        exec omp --agent-name depwatcher-explorer --no-tools --tools read,grep,glob \
+            --append-system-prompt "$root/.agents/roles/depwatcher-explorer.md" \
+            'Audit one supported scanner path. Report evidence and limits; do not modify files.' ;;
+    '') ;;
+    *) echo "$usage" >&2; exit 2 ;;
+esac
+branch=$(git symbolic-ref --quiet --short HEAD) || { echo 'Use a named feature branch.' >&2; exit 1; }
+case $branch in master|main) echo 'Start in a dedicated feature worktree, not the default branch.' >&2; exit 1 ;; esac
+changes=$(git status --porcelain)
+if [ -n "$changes" ]; then echo 'Start with a clean worktree.' >&2; exit 1; fi
+command -v omp >/dev/null || { echo 'Install and configure omp before running the mission.' >&2; exit 1; }
+exec omp --agent-name depwatcher-coordinator \
+    --append-system-prompt "$root/.agents/roles/depwatcher-coordinator.md" \
+    'Run the bounded OSV malware mission loop. Leave any changes uncommitted for review.'

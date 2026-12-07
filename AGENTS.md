@@ -18,3 +18,9 @@ Read the skill that matches the change:
 - Versions, tags, PyPI, and Homebrew: [Releases](.agents/skills/depwatch-release/SKILL.md).
 
 Before opening an issue, check open and closed issues for overlap. An issue defines intended behavior, not shipped functionality. When claiming support, identify the version, platform, and check that demonstrated it.
+
+## Reviewing the OSV malware mission
+
+Use [the maintainer mission loop](README.md#osv-malware-mission-loop) when the question is whether the scanner detects a known OSV malware finding for a supported dependency. Project agent names must begin with `depwatcher-`. The explorer identifies evidence, the engineer writes a regression and fix in separate steps, and the coordinator owns verification and the decision to repeat. Normal feature development does not need to run this loop.
+
+Edit the canonical agent profiles in [`.agents/roles/`](.agents/roles/). `.omp/agents` points to that directory for native discovery; do not maintain a second copy.
