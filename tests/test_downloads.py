@@ -3,12 +3,12 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import date, timedelta
-from unittest.mock import patch
+from datetime import date, timedelta, timezone
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.parse import unquote
 
-from depwatcher import downloads
+from depwatcher import downloads, news
 
 TODAY = date(2026, 3, 1)
 DAYS = [(TODAY - timedelta(days=i)).isoformat() for i in range(30, 0, -1)]
@@ -23,8 +23,28 @@ def pypi(name):
     return {'package': name, 'type': 'overall_downloads', 'data': rows}
 
 
+class Body(io.BytesIO):
+    fp = Mock()
+
+
 def response(data):
-    return io.BytesIO(json.dumps(data).encode())
+    return Body(json.dumps(data).encode())
+
+
+def digest_for(*packages):
+    def feed(kind, start, end):
+        if kind == 'reviewed':
+            for eco, name in packages:
+                yield {
+                    'published_at': start.isoformat(),
+                    'ghsa_id': 'GHSA-' + name,
+                    'identifiers': [],
+                    'summary': name,
+                    'html_url': 'https://example.test',
+                    'vulnerabilities': [{'package': {'ecosystem': eco, 'name': name}}],
+                }
+
+    return news.digest(TODAY, timezone.utc, fetch=feed)
 
 
 class DownloadCounts(unittest.TestCase):
@@ -38,6 +58,47 @@ class DownloadCounts(unittest.TestCase):
         result = context.__enter__()
         self.addCleanup(context.__exit__, None, None, None)
         return result
+
+    def test_legacy_npm_case_distinguishes_advisories_including_cache_hits(self):
+        self.http.return_value = response(
+            {
+                'JSONStream': npm('JSONStream', 57_593_500),
+                'jsonstream': npm('jsonstream', 66_148),
+            }
+        )
+        for _ in range(2):
+            digest = digest_for(('npm', 'JSONStream'), ('npm', 'jsonstream'))
+            self.assertIn('JSONStream (npm) · 57,593,500 downloads', digest.highlights)
+            self.assertNotIn('jsonstream', digest.highlights)
+            self.assertIn('jsonstream (npm) · 66,148 downloads', digest.other)
+            self.assertNotIn('JSONStream', digest.other)
+        self.assertEqual(self.http.call_count, 1)
+        self.assertTrue(self.http.call_args.args[0].full_url.endswith('/JSONStream,jsonstream'))
+
+    def test_progressing_response_expires_while_other_provider_completes(self):
+        now = 0.0
+
+        class Trickle(Body):
+            consumed = 0
+
+            def read1(self, size):
+                nonlocal now
+                now += 0.75
+                part = super().read1(min(3, size))
+                self.consumed += len(part)
+                return part
+
+        payload = json.dumps(npm('trickle', 2_000_000)).encode()
+        slow = Trickle(payload)
+        self.http.side_effect = [slow, response(pypi('timely'))]
+        with patch.object(downloads, 'monotonic', side_effect=lambda: now):
+            digest = digest_for(('npm', 'trickle'), ('pip', 'timely'))
+        self.assertTrue(slow.closed)
+        self.assertGreater(slow.consumed, 0)
+        self.assertLess(slow.consumed, len(payload))
+        self.assertLess(now, 5)
+        self.assertIn('trickle (npm) · downloads unavailable', digest.other)
+        self.assertIn('timely (pip) · 435 downloads', digest.other)
 
     def test_scoped_identity_and_bulk_limit(self):
         keys = {('npm', f'pkg-{i}') for i in range(129)} | {('npm', '@org/pkg')}
@@ -147,7 +208,7 @@ class DownloadCounts(unittest.TestCase):
         keys = {('pip', 'a'), ('pip', 'b')}
         self.http.side_effect = [
             TimeoutError(),
-            io.BytesIO(b'not json'),
+            Body(b'not json'),
             response(pypi('a')),
             HTTPError('', 404, '', {}, None),
         ]

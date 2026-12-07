@@ -10,12 +10,14 @@ from email.utils import parsedate_to_datetime
 from http.client import HTTPException
 from itertools import islice
 from pathlib import Path
+from socket import SHUT_RDWR
+from threading import Timer
 from time import monotonic, time
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-_NPM = re.compile(r'(?:@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*')
+_NPM = re.compile(r'(?:@[A-Za-z0-9~-][A-Za-z0-9._~-]*/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*')
 _PIP = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?')
 _MAX_BYTES = 256 * 1024
 _REQUESTS_PER_PROVIDER = 12
@@ -93,12 +95,39 @@ def _measure(eco, names, data, days):
     return {name: sum(daily.values())} if len(daily) == len(days) else {}
 
 
-def _fetch(url, timeout):
+def _remaining(deadline):
+    left = deadline - monotonic()
+    if left <= 0:
+        raise TimeoutError('download metrics deadline expired')
+    return left
+
+
+def _interrupt(sock):
+    try:
+        sock.shutdown(SHUT_RDWR)
+    except OSError:
+        pass  # The response may have closed concurrently at EOF.
+
+
+def _fetch(url, deadline):
     request = Request(url, headers={'Accept': 'application/json', 'User-Agent': 'depwatcher'})
-    with urlopen(request, timeout=timeout) as response:
-        raw = response.read(_MAX_BYTES + 1)
-    if len(raw) > _MAX_BYTES:
-        raise ValueError('oversized download metrics response')
+    with urlopen(request, timeout=min(2, _remaining(deadline))) as response:
+        # HTTPResponse has no cancellation API. Interrupt the underlying socket
+        # even if a single read1 is still waiting for chunk framing or trailers.
+        timer = Timer(_remaining(deadline), _interrupt, (response.fp.raw._sock,))
+        timer.start()
+        try:
+            raw = bytearray()
+            while True:
+                part = response.read1(min(64 * 1024, _MAX_BYTES + 1 - len(raw)))
+                _remaining(deadline)
+                if not part:
+                    break
+                raw.extend(part)
+                if len(raw) > _MAX_BYTES:
+                    raise ValueError('oversized download metrics response')
+        finally:
+            timer.cancel()
     return json.loads(raw)
 
 
@@ -169,11 +198,9 @@ def monthly_downloads(packages: set[tuple[str, str]]) -> dict[tuple[str, str], i
         deadline = monotonic() + 4
         batches = _requests(eco, (n for e, n in missing if e == eco))
         for names, url in islice(batches, _REQUESTS_PER_PROVIDER):
-            remaining = deadline - monotonic()
-            if remaining <= 0:
-                break
+            # _fetch shares one absolute deadline across every request to this provider.
             try:
-                data = _fetch(url, min(2, remaining))
+                data = _fetch(url, deadline)
             except HTTPError as exc:
                 exc.close()
                 if exc.code == 404:
