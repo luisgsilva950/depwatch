@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# One-time migration for the per-user LaunchAgent written by the first tap release.
+#: Usage: brew depwatcher-migrate-schedule
+#: Move the current user’s 0.5.1 Homebrew schedule to the stable executable path.
 set -euo pipefail
+if [[ $# != 0 ]]; then
+    echo 'Usage: brew depwatcher-migrate-schedule' >&2
+    [[ $# == 1 && $1 == --help ]]
+    exit
+fi
 opt=$(brew --prefix depwatcher)
 exec "$opt/libexec/bin/python" - "$opt" "$(brew --cellar depwatcher)" <<'PY'
 import os

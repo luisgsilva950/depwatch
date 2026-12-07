@@ -31,6 +31,7 @@ if [[ $mode == enabled ]]; then
 fi
 depwatcher schedule status --format json > "$RUNNER_TEMP/before.json"
 # Migrate the legacy plist using the new tap command before the old keg is removed.
+brew trust --command "$tap/depwatcher-migrate-schedule"
 brew depwatcher-migrate-schedule
 brew depwatcher-migrate-schedule
 cp Formula/depwatcher.rb "$recipe"

@@ -2,9 +2,9 @@ name: Homebrew
 on:
   push:
     branches: ['**']
-    paths: ['Formula/**', 'scripts/check-homebrew-upgrade', 'cmd/depwatcher-migrate-schedule', '.github/workflows/homebrew.yml']
+    paths: ['Formula/**', 'scripts/check-homebrew-upgrade', 'cmd/brew-depwatcher-migrate-schedule', '.github/workflows/homebrew.yml']
   pull_request:
-    paths: ['Formula/**', 'scripts/check-homebrew-upgrade', 'cmd/depwatcher-migrate-schedule', '.github/workflows/homebrew.yml']
+    paths: ['Formula/**', 'scripts/check-homebrew-upgrade', 'cmd/brew-depwatcher-migrate-schedule', '.github/workflows/homebrew.yml']
 
 permissions:
   contents: read

@@ -49,7 +49,7 @@ depwatcher --version
 
 The formula installs the release wheel and its pinned dependencies in a private Python environment. Recurring scans start disabled. The tap tests the scanner and menu-bar startup on macOS 26 (Apple silicon).
 
-To upgrade, run `brew update`, then `brew upgrade depwatcher`. If you enabled a schedule with the **0.5.1 Homebrew formula**, run `brew depwatcher-migrate-schedule` once after `brew update`, ideally before upgrading. Run it as the user who owns the schedule. It updates the saved executable path and reloads the agent if it was loaded. You can also use it after cleanup to repair a stale 0.5.1 path. If a scan is running, retry when it finishes.
+To upgrade, run `brew update`, then `brew upgrade depwatcher`. If you enabled a schedule with the **0.5.1 Homebrew formula**, run `brew depwatcher-migrate-schedule` once after `brew update`, ideally before upgrading. Run it as the user who owns the schedule. If Homebrew asks you to trust the command, use `brew trust --command luisgsilva950/depwatcher/depwatcher-migrate-schedule`. It updates the saved executable path and reloads the agent if it was loaded. You can also use it after cleanup to repair a stale 0.5.1 path. If a scan is running, retry when it finishes.
 
 Schedules enabled with the 0.5.2 formula or later use Homebrew’s stable `opt` path. They can stay enabled across upgrades and cleanup. To uninstall, run `depwatcher schedule disable` before `brew uninstall depwatcher`, then `brew untap luisgsilva950/depwatcher`. Disabling the schedule preserves settings, alerts and history.
 
