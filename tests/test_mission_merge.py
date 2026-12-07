@@ -17,6 +17,12 @@ ARGS = ['8', '12', HEAD]
 
 class MissionMergeTests(unittest.TestCase):
     def setUp(self):
+        self.receipt = dict(
+            viewerDidAuthor=True,
+            state='COMMENTED',
+            commit={'oid': HEAD},
+            body=f'No blockers.\n<!-- omp-pr-review:{HEAD} -->\n<!-- depwatcher-verdict:PASS -->',
+        )
         self.pr = dict(
             url=f'{URL}/pull/12',
             state='OPEN',
@@ -32,6 +38,7 @@ class MissionMergeTests(unittest.TestCase):
             autoMergeRequest=None,
             isInMergeQueue=False,
             latestOpinionatedReviews={'nodes': [], 'pageInfo': {'hasNextPage': False}},
+            reviews={'nodes': [self.receipt], 'pageInfo': {'hasPreviousPage': False}},
             closingIssuesReferences={
                 'nodes': [{'url': f'{URL}/issues/8', 'state': 'OPEN'}],
                 'totalCount': 1,
@@ -120,6 +127,24 @@ class MissionMergeTests(unittest.TestCase):
         self.assertEqual(self.gate(*ARGS, '--merge'), 0)
         fields = ['-X', 'PUT', '-f', f'sha={HEAD}', '-f', 'merge_method=squash']
         self.assertEqual(self.merges, [fields])
+
+    def test_agent_review_must_be_unique_clear_and_for_this_head_and_account(self):
+        receipt = self.receipt
+        for nodes in [
+            [],
+            [dict(receipt, viewerDidAuthor=False)],
+            [dict(receipt, state='DISMISSED')],
+            [dict(receipt, commit={'oid': BASE})],
+            [dict(receipt, body=receipt['body'].replace(HEAD, BASE))],
+            [dict(receipt, body=receipt['body'].replace(':PASS', ':BLOCKED'))],
+            [dict(receipt, body='Looks good')],
+            [receipt, receipt],
+        ]:
+            with self.subTest(nodes=nodes), patch.dict(self.pr['reviews'], nodes=nodes):
+                self.assertNotEqual(self.gate(*ARGS, '--merge'), 0)
+        with patch.dict(self.pr['reviews']['pageInfo'], hasPreviousPage=True):
+            self.assertNotEqual(self.gate(*ARGS, '--merge'), 0)
+        self.assertEqual(self.merges, [])
 
     def test_mismatched_or_blocked_pr_never_merges(self):
         other_issue = {'url': f'{URL}-fork/issues/8', 'state': 'OPEN'}

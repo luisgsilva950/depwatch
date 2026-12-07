@@ -18,6 +18,10 @@ PR_QUERY = '''query($url: URI!) { resource(url: $url) { ... on PullRequest {
   mergeable mergeStateStatus reviewDecision autoMergeRequest { enabledAt } isInMergeQueue
   closingIssuesReferences(first: 2) { totalCount nodes { url state } }
   latestOpinionatedReviews(first: 100) { nodes { state } pageInfo { hasNextPage } }
+  reviews(last: 100) {
+    nodes { viewerDidAuthor state commit { oid } body }
+    pageInfo { hasPreviousPage }
+  }
 } } }'''
 
 
@@ -49,10 +53,25 @@ def check_pr(issue, number, branch, sha):
     require(pr['reviewDecision'] in (None, 'APPROVED') and reviews['pageInfo']['hasNextPage'] is False
             and all(r['state'] in ('APPROVED', 'DISMISSED') for r in reviews['nodes']),
             'Review required, changes requested or review evidence incomplete')
+    check_reviewer(pr['reviews'], sha)
     require(pr['mergeable'] == 'MERGEABLE' and pr['mergeStateStatus'] == 'CLEAN'
             and pr['autoMergeRequest'] is None and pr['isInMergeQueue'] is False,
             'PR must be clean, mergeable and not set for automatic or queued merge')
     return pr['baseRefOid']
+
+
+def check_reviewer(reviews, sha):
+    marker = f'<!-- omp-pr-review:{sha} -->'
+    require(reviews['pageInfo']['hasPreviousPage'] is False, 'Reviewer history incomplete')
+    receipts = [
+        review for review in reviews['nodes']
+        if review['viewerDidAuthor'] is True and (review['commit'] or {}).get('oid') == sha
+        and marker in review['body'].splitlines()
+    ]
+    require(len(receipts) == 1 and receipts[0]['state'] == 'COMMENTED'
+            and receipts[0]['body'].rstrip().splitlines()[-2:] == [
+                marker, '<!-- depwatcher-verdict:PASS -->'
+            ], 'Missing, blocked or ambiguous depwatcher-code-reviewer review on this head')
 
 
 def check_workflow(file, jobs, issue, number, sha, base):

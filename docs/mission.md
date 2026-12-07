@@ -33,6 +33,10 @@ The engineer first adds an inert fixture and a focused regression. The coordinat
 
 After local validation, the engineer pushes the signed Conventional Commit(s) and opens a **ready-for-review** PR with `Closes #N`. `PR_READY` must identify the issue, PR URL, full head SHA and results. The coordinator reads the actual remote diff, not just the engineer's summary. Reject unrelated changes, weakened tests, private data or edits to mission controls, CI, release or credentials. Verify the working copy matches the reviewed SHA before running tests. An independent human approval is still needed wherever required by repository rules.
 
+Every mission PR, including a new commit on a previously reviewed PR, automatically goes to the global OMP agent `depwatcher-code-reviewer`. Install that profile in `~/.omp/agent/agents/` on the launcher machine. The reviewer posts a GitHub **COMMENT** on the exact head: findings go back to the assigned engineer; an unavailable reviewer, incomplete review or blocking finding stops the merge. A retry reuses the existing review rather than posting twice.
+
+The review body ends with `<!-- omp-pr-review:FULL_HEAD_SHA -->` and `<!-- depwatcher-verdict:PASS -->` on separate lines (or `BLOCKED` instead of `PASS`). The helper checks the review's GitHub commit, state and authorship under the launcher's authenticated identity. This is workflow evidence, **not** proof of a separate human identity when agents share credentials. It does not install a repository-wide webhook or change branch protections.
+
 From the trusted launcher checkout, never from code introduced by the candidate PR:
 
 ```sh
