@@ -190,7 +190,10 @@ class MissionMergeTests(unittest.TestCase):
     def test_missing_skipped_and_failed_required_jobs_block_a_green_run(self):
         for name in ('build', 'Verify (ubuntu-latest)', 'Conventional commit subjects'):
             for result in ('skipped', 'failure'):
-                with self.subTest(name=name, result=result), patch.dict(self.conclusions, {name: result}):
+                with (
+                    self.subTest(name=name, result=result),
+                    patch.dict(self.conclusions, {name: result}),
+                ):
                     self.assertNotEqual(self.gate(*ARGS, '--merge'), 0)
         self.jobs[99].remove('build')
         self.assertNotEqual(self.gate(*ARGS, '--merge'), 0)
