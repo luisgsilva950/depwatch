@@ -9,13 +9,14 @@ import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from importlib import import_module
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from depwatcher.alerts import AlertStore
 from depwatcher.cli import main
 
 
-@unittest.skipUnless(sys.platform == 'darwin', 'macOS schedule CLI')
+@unittest.skipUnless(os.name == 'posix', 'POSIX filesystem and scheduler')
 class ScheduleScopeTests(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
@@ -64,7 +65,13 @@ class ScheduleScopeTests(unittest.TestCase):
 
     def command(self, *args):
         out, err = io.StringIO(), io.StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
+        # Exercise the scheduler with a simulated launchctl, not native launchd.
+        # Override the CLI availability check on both macOS and other POSIX systems.
+        with (
+            redirect_stdout(out),
+            redirect_stderr(err),
+            patch('depwatcher.schedule_cli.sys', SimpleNamespace(platform='darwin', stderr=err)),
+        ):
             try:
                 code = main(['schedule', *args])
             except SystemExit as exc:
