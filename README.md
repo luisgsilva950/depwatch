@@ -234,9 +234,9 @@ To recover from an interrupted run, use **Re-run failed jobs** on the original C
 
 ### Updating the Homebrew formula
 
-Every verified merge into `master` publishes its tag and GitHub Release. The same workflow downloads that release’s wheel and checksums, renders the formula with the matching locked dependencies, and runs a clean installation, `brew test` and `brew audit` on macOS. It pushes the tested formula and tap command to [the distribution tap](https://github.com/luisgsilva950/homebrew-depwatcher). A failed verification leaves the previously tested tap version available. Re-run failed jobs on the original release run to retry publication.
+Every verified merge into `master` publishes its tag and GitHub Release. The same workflow downloads that release’s wheel and checksums, renders the formula with the matching locked dependencies, and runs a clean installation, `brew test` and `brew audit` on macOS. It opens one upgrade PR per version in [the Homebrew tap](https://github.com/luisgsilva950/homebrew-depwatcher/pulls). Merging that PR makes the version available to Homebrew users. Re-running the release workflow reuses its PR, including after a maintainer has merged or closed it. If a newer version has already landed, a delayed release opens a draft PR for the historical upgrade.
 
-For initial setup, a maintainer with repository administration access runs `scripts/setup-homebrew-publisher` with an authenticated GitHub CLI. It creates the public tap if needed, adds a write deploy key scoped to that tap, and stores its private half in the application repository’s `HOMEBREW_TAP_DEPLOY_KEY` Actions secret. The formula in the application checkout is the template for future releases.
+For initial setup, run `scripts/setup-homebrew-publisher` with a maintainer’s authenticated GitHub CLI. The script creates or initializes the public tap and prompts for a fine-grained token restricted to that repository, with read and write access to **Contents** and **Pull requests**. It stores the token in the application repository’s `HOMEBREW_TAP_TOKEN` Actions secret. Run the script again to rotate the token.
 
 ## Development
 

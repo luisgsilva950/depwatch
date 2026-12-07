@@ -152,8 +152,11 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  homebrew-publish:
-    name: Publish verified Homebrew formula
+  homebrew-pr:
+    name: Open Homebrew upgrade PR
+    concurrency:
+      group: homebrew-pr-${{ github.sha }}
+      cancel-in-progress: false
     needs: [build, homebrew-candidate]
     runs-on: ubuntu-latest
     steps:
@@ -164,20 +167,11 @@ jobs:
         with:
           name: homebrew-formula
           path: verified
-      - name: Advance the distribution tap
+      - name: Open the versioned pull request in the tap
         env:
           VERSION: ${{ needs.build.outputs.version }}
-          TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
-          set -euo pipefail
-          : "${TAP_DEPLOY_KEY:?Configure HOMEBREW_TAP_DEPLOY_KEY for the distribution tap}"
-          eval "$(ssh-agent -s)"
-          trap 'ssh-agent -k >/dev/null' EXIT
-          ssh-add - <<< "$TAP_DEPLOY_KEY"
-          unset TAP_DEPLOY_KEY
-          curl -fsSL https://api.github.com/meta | jq -er '.ssh_keys[] | select(startswith("ssh-ed25519 ")) | "github.com " + .' > "$RUNNER_TEMP/tap-known-hosts"
-          export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/tap-known-hosts"
-          tap=luisgsilva950/homebrew-depwatcher
-          branch=$(gh api "repos/$tap" --jq .default_branch)
-          scripts/publish-homebrew "$VERSION" verified/depwatcher.rb "git@github.com:$tap.git" "$branch"
+          : "${GH_TOKEN:?Configure HOMEBREW_TAP_TOKEN for the distribution tap}"
+          gh auth setup-git --hostname github.com
+          scripts/open-homebrew-pr "$VERSION" verified/depwatcher.rb

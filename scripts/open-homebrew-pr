@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Open one tap PR per verified release. Run on the Ubuntu release runner.
+set -euo pipefail
+version=${1:?expected release version}
+formula=${2:?expected verified formula}
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+app=luisgsilva950/depwatcher
+tap=luisgsilva950/homebrew-depwatcher
+release="https://github.com/$app/releases"
+wheel="$release/download/v$version/depwatcher-$version-py3-none-any.whl"
+grep -Fxq "  url \"$wheel\", using: :nounzip" "$formula"
+head="release/v$version"
+base=$(gh api "repos/$tap" --jq .default_branch)
+
+existing_pr() {
+    gh api --method GET "repos/$tap/pulls" -f state=all -f head="${tap%/*}:$head" -f base="$base" --jq '.[0].html_url // empty'
+}
+pr=$(existing_pr)
+if [[ -n $pr ]]; then
+    echo "$pr"
+    exit 0
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+repo="$work/tap"
+git clone --quiet --branch "$base" "https://github.com/$tap.git" "$repo"
+draft=()
+# If CI finishes out of order, propose the historical upgrade from its earlier
+# base as a draft. A delayed run must never propose downgrading the live tap.
+while git -C "$repo" cat-file -e HEAD:Formula/depwatcher.rb 2>/dev/null; do
+    current=$(git -C "$repo" show HEAD:Formula/depwatcher.rb | sed -nE 's@^  url ".*/releases/download/v([0-9]+\.[0-9]+\.[0-9]+)/.*@\1@p')
+    [[ $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+    if [[ $current != "$version" && $(printf '%s\n' "$current" "$version" | sort -V | head -1) == "$current" ]]; then
+        break
+    fi
+    draft=(--draft)
+    git -C "$repo" checkout --quiet --detach HEAD^1
+done
+
+if git -C "$repo" show-ref --verify --quiet "refs/remotes/origin/$head"; then
+    # A previous attempt may have pushed the branch before the API call failed.
+    git -C "$repo" checkout --quiet --detach "refs/remotes/origin/$head"
+    cmp "$formula" "$repo/Formula/depwatcher.rb"
+    cmp cmd/brew-depwatcher-migrate-schedule "$repo/cmd/brew-depwatcher-migrate-schedule"
+    cmp LICENSE "$repo/LICENSE"
+else
+    install -Dm644 "$formula" "$repo/Formula/depwatcher.rb"
+    install -Dm755 cmd/brew-depwatcher-migrate-schedule "$repo/cmd/brew-depwatcher-migrate-schedule"
+    install -m644 LICENSE "$repo/LICENSE"
+    git -C "$repo" add -- Formula/depwatcher.rb cmd/brew-depwatcher-migrate-schedule LICENSE
+    git -C "$repo" -c user.name='github-actions[bot]' \
+        -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+        commit -qm "build(homebrew): update DepWatcher to v$version"
+    git -C "$repo" push origin "HEAD:refs/heads/$head"
+fi
+
+body="$work/body.md"
+printf 'Update the Homebrew formula to [DepWatcher v%s](%s/tag/v%s), verified on Apple silicon.\n' "$version" "$release" "$version" > "$body"
+if (( ${#draft[@]} )); then
+    echo 'The tap already reached this version or a newer release. This historical upgrade is superseded.' >> "$body"
+fi
+gh pr create --repo "$tap" --base "$base" --head "$head" "${draft[@]}" \
+    --title "build(homebrew): update DepWatcher to v$version" --body-file "$body"
