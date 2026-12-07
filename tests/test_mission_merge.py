@@ -64,7 +64,6 @@ class MissionMergeTests(unittest.TestCase):
             99: [
                 'build',
                 'Verify (ubuntu-latest)',
-                'Verify (macos-latest)',
                 'Publish GitHub Release',
             ],
             100: ['Conventional commit subjects'],
@@ -189,13 +188,10 @@ class MissionMergeTests(unittest.TestCase):
         self.assertEqual(self.merges, [])
 
     def test_missing_skipped_and_failed_required_jobs_block_a_green_run(self):
-        failures = [
-            ('Verify (macos-latest)', 'skipped'),
-            ('Conventional commit subjects', 'failure'),
-        ]
-        for name, result in failures:
-            with self.subTest(name=name), patch.dict(self.conclusions, {name: result}):
-                self.assertNotEqual(self.gate(*ARGS, '--merge'), 0)
+        for name in ('build', 'Verify (ubuntu-latest)', 'Conventional commit subjects'):
+            for result in ('skipped', 'failure'):
+                with self.subTest(name=name, result=result), patch.dict(self.conclusions, {name: result}):
+                    self.assertNotEqual(self.gate(*ARGS, '--merge'), 0)
         self.jobs[99].remove('build')
         self.assertNotEqual(self.gate(*ARGS, '--merge'), 0)
         self.assertEqual(self.merges, [])
