@@ -95,13 +95,19 @@ def _row(row):
         raise ValueError('❌  Invalid OSV result.')
     vulns = row.get('vulns', [])  # OSV returns {} when no advisories match.
     token = row.get('next_page_token', '')
-    if not isinstance(vulns, list) or not isinstance(token, str):
-        raise ValueError('❌  Invalid OSV result page.')
+    error = None
+    if not isinstance(token, str):
+        token = ''
+        error = '❌  Invalid OSV result page.'
+    if not isinstance(vulns, list):
+        return [], token, '❌  Invalid OSV result page.'
     ids = []
     for item in vulns:
         if isinstance(item, dict) and isinstance(item.get('id'), str) and item['id'].strip():
             ids.append(item['id'])
-    return ids, token, len(ids) != len(vulns)
+        else:
+            error = '❌  Invalid OSV advisory ID.'
+    return ids, token, error
 
 
 def lookup(coordinates: Iterable[Coord]) -> tuple[dict[Coord, set[str]], dict[Coord, str]]:
@@ -148,7 +154,7 @@ def lookup(coordinates: Iterable[Coord]) -> tuple[dict[Coord, set[str]], dict[Co
             matches = invalid = 0
             for c, row in zip(pending, rows):
                 try:
-                    ids, token, malformed = _row(row)
+                    ids, token, error = _row(row)
                     records[c].update(ids)
                     matches += len(ids)
                     for advisory in ids:
@@ -165,8 +171,8 @@ def lookup(coordinates: Iterable[Coord]) -> tuple[dict[Coord, set[str]], dict[Co
                             raise ValueError('❌  OSV returned a repeated page token.')
                         seen[c].add(token)
                         following[c] = token
-                    if malformed:
-                        raise ValueError('❌  Invalid OSV advisory ID.')
+                    if error:
+                        raise ValueError(error)
                 except ValueError as exc:
                     errors[c] = str(exc)
                     invalid += 1
