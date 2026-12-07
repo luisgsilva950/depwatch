@@ -28,7 +28,12 @@ Issues = "https://github.com/luisgsilva950/depwatcher/issues"
 depwatcher = "depwatcher.cli:main"
 
 [dependency-groups]
-dev = ["ruff==0.17.6"]
+dev = ["coverage==7.13.5", "ruff==0.17.6"]
+
+[tool.coverage.run]
+branch = true
+relative_files = true
+source = ["src/depwatcher"]
 
 [tool.ruff]
 target-version = "py310"
