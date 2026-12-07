@@ -294,7 +294,7 @@ class ScanAcceptance(unittest.TestCase):
                 else:
                     self.assertEqual(report['findings'], [])
 
-    def test_malformed_osv_page_preserves_valid_advisories(self):
+    def single_leaf_lock(self):
         directory = self.root / 'mixed-page'
         directory.mkdir()
         lock = directory / 'package-lock.json'
@@ -307,6 +307,11 @@ class ScanAcceptance(unittest.TestCase):
             },
         }
         lock.write_text(json.dumps({'lockfileVersion': 3, 'packages': packages}), 'utf-8')
+        return lock, location
+
+    def test_malformed_osv_page_preserves_valid_advisories(self):
+        lock, location = self.single_leaf_lock()
+        directory = lock.parent
         query = {'package': {'ecosystem': 'npm', 'name': 'demo-leaf'}, 'version': '2.0.0'}
         second = dict(query, page_token='p2')
         valid = {'id': 'MAL-2099-902'}
@@ -350,6 +355,68 @@ class ScanAcceptance(unittest.TestCase):
                     (alert,) = store.pending()
                     self.assertEqual(alert['malware'], 1)
                     self.assertFalse(alert['complete'])
+
+    def test_osv_page_fields_are_independent(self):
+        lock, location = self.single_leaf_lock()
+        query = {'package': {'ecosystem': 'npm', 'name': 'demo-leaf'}, 'version': '2.0.0'}
+        second = dict(query, page_token='p2')
+        malware = {'id': 'MAL-2099-910'}
+        for case, page, expected_requests, count in (
+            ('invalid-token', {'vulns': [malware], 'next_page_token': 7}, [[query]], 1),
+            ('invalid-list', {'vulns': None, 'next_page_token': 'p2'}, [[query], [second]], 1),
+            ('neither', {'vulns': None, 'next_page_token': 7}, [[query]], 0),
+        ):
+
+            def batch(queries, page=page):
+                if queries == [query]:
+                    return {'results': [page]}
+                self.assertEqual(queries, [second])
+                return {'results': [{'vulns': [malware]}]}
+
+            for filtered in (False, True):
+                store = AlertStore(self.root.parent / f'alerts-{case}-{filtered}')
+                with (
+                    self.subTest(case=case, filtered=filtered),
+                    patch('depwatcher.cli.AlertStore', return_value=store),
+                    patch('depwatcher.alerts.AlertStore', return_value=store),
+                    patch('depwatcher.osv.request_batch', side_effect=batch) as request,
+                ):
+                    args = ('--type', 'vulnerability') if filtered else ()
+                    code, report = self.scan(lock.parent, *args)
+                    self.assertEqual([c.args[0] for c in request.call_args_list], expected_requests)
+                    self.assertEqual(code, 2)
+                    coverage = report['coverage']
+                    self.assertFalse(coverage['complete'])
+                    self.assertEqual(
+                        (coverage['successful_queries'], coverage['unique_queries']), (0, 1)
+                    )
+                    (error,) = report['errors']
+                    self.assertEqual(error['project'], lock.name)
+                    self.assertEqual(
+                        (error['ecosystem'], error['package'], error['version']), JS_LEAF
+                    )
+                    if filtered:
+                        self.assertEqual(report['filters']['malware'], count)
+                        self.assertEqual(report['filters']['total'], count)
+                    if count and not filtered:
+                        self.assertEqual([f['id'] for f in report['findings']], [malware['id']])
+                        (hit,) = report['findings']
+                        self.assertEqual(
+                            (hit['ecosystem'], hit['package'], hit['version']), JS_LEAF
+                        )
+                        self.assertEqual((hit['id'], hit['project']), (malware['id'], lock.name))
+                        self.assertEqual(hit['occurrence'], location)
+                        self.assertEqual(hit['path'], [lock.name, 'demo-leaf'])
+                    else:
+                        self.assertEqual(report['findings'], [])
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        self.assertEqual(main(['alerts', '--quiet']), 0)
+                    if count:
+                        self.assertIn('Known malware: 1 finding occurrence(s)', out.getvalue())
+                        self.assertIn('scan incomplete', out.getvalue())
+                    else:
+                        self.assertEqual(out.getvalue(), '')
 
     def test_private_registry_is_reported_but_never_queried(self):
         path = self.root / FRONTEND
