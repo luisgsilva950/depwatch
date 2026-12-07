@@ -22,7 +22,7 @@ depwatcher schedule set --every 24h -- scan "$target" --tree
 depwatcher schedule run
 "$opt/libexec/bin/python" -c 'import sys; from depwatcher.alerts import AlertStore; AlertStore().record(sys.argv[1], 1, True)' "$target"
 depwatcher alerts > "$RUNNER_TEMP/alerts.before"
-test -s "$RUNNER_TEMP/alerts.before"
+grep -F 'Known malware: 1 finding occurrence' "$RUNNER_TEMP/alerts.before"
 service="gui/$(id -u)/io.depwatch.scan"
 plist="$HOME/Library/LaunchAgents/io.depwatch.scan.plist"
 if [[ $mode == enabled ]]; then
@@ -48,6 +48,16 @@ jq -e --slurpfile old "$RUNNER_TEMP/before.json" \
 if [[ $mode == disabled ]]; then
   jq -e '.enabled == false and .loaded == false' "$RUNNER_TEMP/after.json"
   test ! -e "$plist"
+  # An unrelated agent using the same filename must never be replaced or reloaded.
+  mkdir -p "$(dirname "$plist")"
+  /usr/bin/plutil -create xml1 "$plist"
+  /usr/bin/plutil -insert Label -string io.depwatch.scan "$plist"
+  cp "$plist" "$RUNNER_TEMP/unrelated.plist"
+  if brew depwatcher-migrate-schedule; then
+    echo "Migration accepted an unmanaged LaunchAgent." >&2
+    exit 1
+  fi
+  cmp "$RUNNER_TEMP/unrelated.plist" "$plist"
   exit 0
 fi
 jq -e '.enabled and .loaded' "$RUNNER_TEMP/after.json"

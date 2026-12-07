@@ -54,7 +54,7 @@ class Depwatcher < Formula
     end
     venv.pip_install_and_link buildpath/"depwatcher-#{version}-py3-none-any.whl"
     # Schedule derives its launchd executable from the console script's interpreter.
-    inreplace libexec/"bin/depwatcher", %r{\A#![^\n]+}, "#!#{opt_libexec}/bin/python3.14"
+    inreplace libexec/"bin/depwatcher", /\A#![^\n]+/, "#!#{opt_libexec}/bin/python3.14"
   end
 
   test do
