@@ -7,6 +7,9 @@
 
 # DepWatcher
 
+[![CI](https://github.com/luisgsilva950/depwatcher/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/luisgsilva950/depwatcher/actions/workflows/ci.yml?query=branch%3Amaster)
+[![Codecov coverage on master](https://codecov.io/gh/luisgsilva950/depwatcher/branch/master/graph/badge.svg)](https://app.codecov.io/gh/luisgsilva950/depwatcher)
+
 DepWatcher checks Python, JavaScript and Ruby dependency manifests against [OSV](https://osv.dev/) for known malware and vulnerabilities. Scan a project from the terminal to see which dependency introduced a finding. On macOS, the menu bar also supports scheduled scans and local malware alerts.
 
 ## Quick start
@@ -59,6 +62,14 @@ For advisories published today, run `depwatcher news` or choose **Security news�
 ## For maintainers
 
 See [development and releases](docs/releasing.md) for local checks, desktop verification, versioning and Homebrew promotion.
+
+### Test coverage
+
+| Sunburst · package to module | Grid · module footprint | Icicle · hierarchy by depth |
+|:---:|:---:|:---:|
+| [![Sunburst of core and adapter module coverage](docs/images/coverage/sunburst.svg)](docs/images/coverage/sunburst.svg) | [![Treemap of Python modules sized by measured code](docs/images/coverage/grid.svg)](docs/images/coverage/grid.svg) | [![Icicle of the package, code groups and modules](docs/images/coverage/icicle.svg)](docs/images/coverage/icicle.svg) |
+
+Snapshot at [`78abef8`](https://github.com/luisgsilva950/depwatcher/commit/78abef839285887ae24baeaefc9cae49ac4a3696), measured with coverage.py 7.10.7 on Apple silicon macOS and Python 3.12.15. The unittest suite ran 108 tests (3 skipped) and covered **2,457 of 2,957 executable lines** and **836 of 1,072 branch outcomes** in `src/depwatcher`. Size represents lines plus branch outcomes; darker blue means higher coverage. These are local snapshots, not live [Codecov](https://app.codecov.io/gh/luisgsilva950/depwatcher) reports or a measure of malware detection.
 
 ### OSV malware mission loop
 
