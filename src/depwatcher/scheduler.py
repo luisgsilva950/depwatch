@@ -35,19 +35,22 @@ def _save(path, data):
 
 
 _HOME_SCOPE_ERROR = (
-    'A recurring scan cannot cover your entire home directory. '
-    'Choose a project directory or manifest instead.'
+    'A recurring scan cannot cover a directory containing your home directory. '
+    'Choose your home directory, a project directory or manifest instead.'
 )
 
 
-def _covers_home(target):
+def _is_home_ancestor(target):
     try:
         info = target.stat()
     except FileNotFoundError:
         return False  # Let the scanner report a disappeared project as incomplete.
     home = Path.home().resolve()
     # Compare directory identities: macOS may accept several spellings of the same name.
-    return any(os.path.samestat(info, directory.stat()) for directory in (home, *home.parents))
+    home_info = home.stat()
+    if os.path.samestat(info, home_info):
+        return False
+    return any(os.path.samestat(info, directory.stat()) for directory in home.parents)
 
 
 class Schedule:
@@ -174,7 +177,7 @@ class Schedule:
             or not set(config['severities']) <= set(LEVELS)
         ):
             raise ValueError('Invalid saved scan target or options.')
-        if _covers_home(Path(config['path'])):
+        if _is_home_ancestor(Path(config['path'])):
             raise ValueError(_HOME_SCOPE_ERROR)
 
     def configure(self, config):
@@ -206,7 +209,7 @@ class Schedule:
             config = _json(self.config_path)
             if not config:
                 raise ValueError('Configure the scan target and interval first.')
-            if _covers_home(Path(config['path'])):
+            if _is_home_ancestor(Path(config['path'])):
                 raise ValueError(_HOME_SCOPE_ERROR)
             enabled = self._owned()
             if self._loaded():
@@ -235,7 +238,7 @@ class Schedule:
                 raise ValueError('Configure the scan target and interval first.')
             try:
                 target = Path(config['path']).resolve()
-                reason = _HOME_SCOPE_ERROR if _covers_home(target) else None
+                reason = _HOME_SCOPE_ERROR if _is_home_ancestor(target) else None
             except (OSError, RuntimeError):
                 reason = (
                     'Cannot verify the scope of the saved scan target. '
