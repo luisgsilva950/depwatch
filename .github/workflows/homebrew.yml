@@ -23,11 +23,7 @@ jobs:
       - name: Install and test the formula on Apple silicon
         run: |
           test "$(uname -m)" = arm64
-          tap_url="file://$GITHUB_WORKSPACE"
-          if [[ "$GITHUB_REF" == refs/heads/master ]]; then
-            tap_url="https://github.com/luisgsilva950/depwatcher.git"
-          fi
-          brew tap luisgsilva950/depwatcher "$tap_url"
+          brew tap luisgsilva950/depwatcher "file://$GITHUB_WORKSPACE"
           formula=luisgsilva950/depwatcher/depwatcher
           brew install "$formula"
           brew test "$formula"

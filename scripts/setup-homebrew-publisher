@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run once with the maintainer's GitHub CLI login, from a trusted checkout.
+set -euo pipefail
+app=luisgsilva950/depwatcher
+tap=luisgsilva950/homebrew-depwatcher
+secret=HOMEBREW_TAP_DEPLOY_KEY
+secrets=$(gh secret list --repo "$app" --json name --jq '.[].name')
+if grep -Fxq "$secret" <<< "$secrets"; then
+    echo "$secret already exists. Check the deploy key in $tap before rotating it." >&2
+    exit 1
+fi
+if ! gh repo view "$tap" >/dev/null 2>&1; then
+    gh repo create "$tap" --public --description 'Verified Homebrew releases of DepWatcher'
+fi
+test "$(gh api "repos/$tap" --jq '.private')" = false
+umask 077
+keydir=$(mktemp -d)
+trap 'rm -rf "$keydir"' EXIT
+ssh-keygen -q -t ed25519 -N '' -C 'DepWatcher release publisher' -f "$keydir/tap"
+key_id=$(gh api --method POST "repos/$tap/keys" -f title='DepWatcher release publisher' \
+    -F "key=@$keydir/tap.pub" -F read_only=false --jq .id)
+if ! gh secret set "$secret" --repo "$app" < "$keydir/tap"; then
+    gh api --method DELETE "repos/$tap/keys/$key_id"
+    exit 1
+fi
+echo "DepWatcher releases can now publish to $tap."

@@ -39,12 +39,18 @@ For a `depwatcher` command on your `PATH`, run `uv tool install .` (or `pipx ins
 
 ### Homebrew on Apple silicon
 
-This repository also serves as the Homebrew tap. Register it once, then install the formula:
+Install from the release tap:
 
 ```sh
-brew tap luisgsilva950/depwatcher https://github.com/luisgsilva950/depwatcher.git
 brew install luisgsilva950/depwatcher/depwatcher
 depwatcher --version
+```
+
+If you previously tapped the application repository with an explicit URL, switch the existing tap once before upgrading:
+
+```sh
+brew untap --force luisgsilva950/depwatcher
+brew tap luisgsilva950/depwatcher
 ```
 
 The formula installs the release wheel and its pinned dependencies in a private Python environment. Recurring scans start disabled. The tap tests the scanner and menu-bar startup on macOS 26 (Apple silicon).
@@ -228,7 +234,9 @@ To recover from an interrupted run, use **Re-run failed jobs** on the original C
 
 ### Updating the Homebrew formula
 
-Promote a verified release by opening a PR against `Formula/depwatcher.rb`. Point its URL at the published wheel and copy its digest from that release’s `SHA256SUMS`. Compare the tagged `uv.lock` to the formula resources and update wheel URLs and hashes for any changed runtime dependencies, including Cocoa on macOS. The Homebrew workflow installs the candidate and runs the formula tests and audit before promotion. The formula version follows its wheel URL.
+Every verified merge into `master` publishes its tag and GitHub Release. The same workflow downloads that release’s wheel and checksums, renders the formula with the matching locked dependencies, and runs a clean installation, `brew test` and `brew audit` on macOS. It pushes the tested formula and tap command to [the distribution tap](https://github.com/luisgsilva950/homebrew-depwatcher). A failed verification leaves the previously tested tap version available. Re-run failed jobs on the original release run to retry publication.
+
+For initial setup, a maintainer with repository administration access runs `scripts/setup-homebrew-publisher` with an authenticated GitHub CLI. It creates the public tap if needed, adds a write deploy key scoped to that tap, and stores its private half in the application repository’s `HOMEBREW_TAP_DEPLOY_KEY` Actions secret. The formula in the application checkout is the template for future releases.
 
 ## Development
 
