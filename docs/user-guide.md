@@ -152,6 +152,14 @@ depwatcher schedule enable                # Start recurring scans
 depwatcher schedule disable               # Stop recurring scans; keep settings
 ```
 
+If `schedule status` shows your home directory (or a directory containing it), run
+`depwatcher schedule disable` to stop recurring scans without deleting settings or alerts.
+Use `schedule set` as above with an explicit project directory or manifest, run it once,
+and re-enable only if you want recurring scans. These commands also work on 0.5.3.
+Versions with the scope check refuse home-wide scheduled runs as **incomplete** (exit 2).
+The last valid report and scan history remain available; no new scan report is produced.
+This restriction does not change foreground `depwatcher scan` discovery.
+
 ### Expand the scan overview
 
 Choose **Expand scan overview…** in the shield menu to open a resizable window. The header shows the latest verdict. The chart shows up to 50 scheduled runs for the configured target, oldest first. Scroll below it for the schedule interval, agent status, targets with pending alerts, and individual runs in reverse chronological order.

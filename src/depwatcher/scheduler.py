@@ -34,6 +34,22 @@ def _save(path, data):
             temp.unlink(missing_ok=True)
 
 
+_HOME_SCOPE_ERROR = (
+    'A recurring scan cannot cover your entire home directory. '
+    'Choose a project directory or manifest instead.'
+)
+
+
+def _covers_home(target):
+    try:
+        info = target.stat()
+    except FileNotFoundError:
+        return False  # Let the scanner report a disappeared project as incomplete.
+    home = Path.home().resolve()
+    # Compare directory identities: macOS may accept several spellings of the same name.
+    return any(os.path.samestat(info, directory.stat()) for directory in (home, *home.parents))
+
+
 class Schedule:
     def __init__(
         self, *, state_dir=None, launch_agents_dir=None, label='io.depwatch.scan', executable=None
@@ -126,7 +142,15 @@ class Schedule:
     def status(self):
         with self._lock('settings.lock'):
             config = _json(self.config_path)
-            history = _json(self._history_path(Path(config['path']).resolve())) if config else None
+            history = None
+            if config:
+                target = Path(config['path'])
+                try:
+                    target = target.resolve()
+                except (OSError, RuntimeError):
+                    pass  # No history key; the last attempt is still available.
+                else:
+                    history = _json(self._history_path(target))
             return dict(
                 enabled=self._owned(),
                 loaded=self._loaded(),
@@ -137,7 +161,8 @@ class Schedule:
                 log_path=str(self.log),
             )
 
-    def configure(self, config):
+    @staticmethod
+    def validate_config(config):
         interval = config['interval']
         if type(interval) is not int or not (60 <= interval <= 31536000):
             raise ValueError('Choose an interval from 1 minute to 365 days.')
@@ -149,6 +174,12 @@ class Schedule:
             or not set(config['severities']) <= set(LEVELS)
         ):
             raise ValueError('Invalid saved scan target or options.')
+        if _covers_home(Path(config['path'])):
+            raise ValueError(_HOME_SCOPE_ERROR)
+
+    def configure(self, config):
+        self.validate_config(config)
+        interval = config['interval']
         with self._lock('settings.lock'):
             previous = _json(self.config_path)
             enabled = self._owned()
@@ -175,6 +206,8 @@ class Schedule:
             config = _json(self.config_path)
             if not config:
                 raise ValueError('Configure the scan target and interval first.')
+            if _covers_home(Path(config['path'])):
+                raise ValueError(_HOME_SCOPE_ERROR)
             enabled = self._owned()
             if self._loaded():
                 if not enabled:
@@ -200,7 +233,25 @@ class Schedule:
             config = _json(self.config_path)
             if not config:
                 raise ValueError('Configure the scan target and interval first.')
-            target = Path(config['path']).resolve()
+            try:
+                target = Path(config['path']).resolve()
+                reason = _HOME_SCOPE_ERROR if _covers_home(target) else None
+            except (OSError, RuntimeError):
+                reason = (
+                    'Cannot verify the scope of the saved scan target. '
+                    'Check access or choose an accessible project directory or manifest.'
+                )
+            if reason:
+                summary = dict(
+                    code=2,
+                    finished_at=datetime.now(timezone.utc).isoformat(),
+                    reason=reason,
+                )
+                with self._lock('settings.lock'):
+                    self.log.write_text(reason + '\n')
+                    _save(self.last, json.dumps(summary).encode())
+                print(reason, file=sys.stderr)
+                return 2
             args = [self.exe, 'scan', str(target), '--format', 'json']
             for option, values in [
                 ('--type', config['types']),

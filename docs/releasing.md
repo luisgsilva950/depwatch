@@ -13,9 +13,9 @@ The [acceptance tests](../tests/test_acceptance.py) exercise a mixed Python/npm 
 
 CI runs on branch pushes and on opened, updated, or reopened pull requests, including PRs from forks. Use a fork and open a PR if you do not have write access to this repository. Build and verification jobs use read-only permissions. The release job gets write access after verification on the protected branch.
 
-CI checks Ruff, runs fixture-based tests on Linux and macOS, and checks clean installs of both distribution formats. The desktop smoke check is separate: run `make gui-smoke` in a logged-in macOS desktop session. A successful hosted job with skipped AppKit tests is not evidence that the desktop check passed.
+CI checks Ruff, runs fixture-based tests, and checks clean installs of both distribution formats on Ubuntu. The desktop smoke check is separate: run `make gui-smoke` in a logged-in macOS desktop session. A successful hosted job with skipped AppKit tests is not evidence that the desktop check passed.
 
-On pull requests, the CI jobs are `build`, `Verify (ubuntu-latest)` and `Verify (macos-latest)`. The separate commit-subject workflow checks Conventional Commit subjects. The release job is intentionally skipped on pull requests.
+On pull requests, the CI jobs are `build` and `Verify (ubuntu-latest)`. The separate commit-subject workflow checks Conventional Commit subjects. The release job is intentionally skipped on pull requests.
 
 ## Versioning and compatibility
 
@@ -31,7 +31,7 @@ The report's `schema_version` tracks the JSON format independently of the packag
 
 ### Releases after merge
 
-Every merge into the protected `master` branch triggers a GitHub Release, including documentation changes. Actions builds the wheel and source distribution once, installs both on Linux and macOS, and publishes those files with SHA256SUMS after both jobs pass. The release notes link to the source merge and include the upgrade command. [GitHub Releases](https://github.com/luisgsilva950/depwatcher/releases)
+Every merge into the protected `master` branch triggers a GitHub Release, including documentation changes. Actions builds the wheel and source distribution once, installs both on Ubuntu, and publishes the verified files with SHA256SUMS. The release notes link to the source merge and include the upgrade command. [GitHub Releases](https://github.com/luisgsilva950/depwatcher/releases)
 
 The first release was `v0.5.0`. Actions reads Conventional Commits to choose each subsequent version:
 
