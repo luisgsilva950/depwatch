@@ -63,3 +63,91 @@ class MalwareAlerts(unittest.TestCase):
             [(str(self.target.resolve()), 3, False)],
         )
         self.assertNotIn(after[0]['id'], {n['id'] for n in before})
+
+    def scan_leaf(self, advisory, *filters):
+        self.target.mkdir(exist_ok=True)
+        packages = {
+            '': {'dependencies': {'demo-leaf': '2.0.0'}},
+            'node_modules/demo-leaf': {
+                'version': '2.0.0',
+                'resolved': 'https://registry.npmjs.org/demo-leaf/-/demo-leaf-2.0.0.tgz',
+            },
+        }
+        (self.target / 'package-lock.json').write_text(
+            json.dumps({'lockfileVersion': 3, 'packages': packages}), encoding='utf-8'
+        )
+        query = {'package': {'ecosystem': 'npm', 'name': 'demo-leaf'}, 'version': '2.0.0'}
+
+        def batch(queries):
+            if queries == [query]:
+                return {'results': [{'next_page_token': 'p2'}]}
+            self.assertEqual(queries, [dict(query, page_token='p2')])
+            return {'results': [{'vulns': [{'id': advisory}]}]}
+
+        with patch('depwatcher.osv.request_batch', side_effect=batch):
+            code, raw, _ = self.cli('scan', str(self.target), '--format', 'json', *filters)
+        return code, json.loads(raw)
+
+    def pending(self):
+        return AlertStore(self.store.path.parent).pending()
+
+    def test_failed_flush_preserves_filtered_scan_notice(self):
+        code, report = self.scan_leaf('MAL-2099-911')
+        self.assertEqual(code, 1)
+        self.assertTrue(report['coverage']['complete'])
+        (hit,) = report['findings']
+        self.assertEqual(hit['id'], 'MAL-2099-911')
+        self.assertEqual(hit['path'], ['package-lock.json', 'demo-leaf'])
+        self.assertEqual(hit['occurrence'], 'node_modules/demo-leaf')
+        (first,) = self.pending()
+
+        code, report = self.scan_leaf('MAL-2099-911', '--type', 'vulnerability')
+        self.assertEqual(code, 1)
+        self.assertTrue(report['coverage']['complete'])
+        self.assertEqual(report['findings'], [])
+        self.assertEqual(report['filters']['malware'], 1)
+        (notice,) = self.pending()
+        self.assertNotEqual(notice['id'], first['id'])
+        self.assertEqual(notice['malware'], 1)
+
+        out = io.StringIO()
+        with (
+            patch.object(out, 'flush', side_effect=OSError('destination unavailable')),
+            redirect_stdout(out),
+            redirect_stderr(io.StringIO()),
+        ):
+            code = main(['alerts', '--ack'])
+        self.assertIn('Known malware: 1 finding occurrence(s)', out.getvalue())
+        self.assertEqual((code, [n['id'] for n in self.pending()]), (2, [notice['id']]))
+
+    def test_successful_flush_preserves_replacement_notice(self):
+        self.store.record(self.target, 1, True)
+        other = self.target / 'other'
+        self.store.record(other, 2, True)
+        displayed_ids = {n['id'] for n in self.pending()}
+        out = io.StringIO()
+        replacement_ids = []
+
+        def flush():
+            if not replacement_ids:
+                self.assertIn(str(self.target.resolve()), out.getvalue())
+                self.assertIn(str(other.resolve()), out.getvalue())
+                self.store.record(self.target, 3, True)
+                replacement_ids.extend(
+                    n['id'] for n in self.pending() if n['path'] == str(self.target.resolve())
+                )
+
+        with patch.object(out, 'flush', side_effect=flush), redirect_stdout(out):
+            code = main(['alerts', '--ack'])
+            out.flush()  # The caller eventually flushes even if the CLI did not.
+        self.assertEqual(code, 0)
+        (replacement_id,) = replacement_ids
+        self.assertNotIn(replacement_id, displayed_ids)
+        self.assertEqual([n['id'] for n in self.pending()], [replacement_id])
+
+    def test_non_malware_scan_creates_no_notice(self):
+        code, report = self.scan_leaf('OTHER-2099-911')
+        self.assertEqual(code, 0)
+        self.assertTrue(report['coverage']['complete'])
+        self.assertEqual([hit['id'] for hit in report['findings']], ['OTHER-2099-911'])
+        self.assertEqual(self.pending(), [])
