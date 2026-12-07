@@ -21,6 +21,12 @@ Read the skill that matches the change:
 
 Before opening an issue, check open and closed issues for overlap. An issue defines intended behavior, not shipped functionality. When claiming support, identify the version, platform, and check that demonstrated it.
 
+## Shipping implementations
+
+Route each new implementation through [`depwatcher-ship`](.agents/roles/depwatcher-ship.md): `depwatcher-product` defines the observable acceptance criteria, `depwatcher-engineer` implements them, and product checks the result. Local implementation alone does not authorize publication. When asked to ship, open or reuse a ready PR, have `depwatcher-code-reviewer` review its exact head, and merge into the upstream default branch only after checks and required approvals pass. Report the confirmed PR and merge commit, not just a pushed branch.
+
+In OMP, delegate the request to `depwatcher-ship`, or start it from a trusted checkout with `omp --agent-name depwatcher-ship --append-system-prompt .agents/roles/depwatcher-ship.md 'Ship: <requested change>'`. The OSV discovery mission below retains its dedicated entry point.
+
 ## Reviewing the OSV malware mission
 
 Use the [maintainer mission loop](docs/mission.md) to evaluate OSV malware detection. Project agent names must begin with `depwatcher-`. Explorer and coordinator may file distinct evidenced issues in delivery mode. The coordinator assigns an issue to the engineer, independently validates the resulting PR and merges only its reviewed, passing revision. Local and audit-only sessions do not write to GitHub.

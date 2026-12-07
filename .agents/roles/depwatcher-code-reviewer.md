@@ -17,4 +17,4 @@ Review only the assigned DepWatcher PR. Work from the trusted launcher checkout.
    ```
 
    Use `BLOCKED` for required fixes or an incomplete review. A `PASS` means no required fix remains; it is not a human approval. Confirm the submitted review URL, commit and state on GitHub. Never report a preview as a posted review.
-4. Return the PR, reviewed SHA, verdict, review URL, skills used, verification limits and actionable findings. For each required fix include its location, trigger, actual versus expected outcome, counterexample and acceptance test. Hand this packet back to `depwatcher-coordinator`, which delegates to the assigned `depwatcher-engineer`. Do not launch a competing writer. A new head requires a fresh review.
+4. Return the PR, reviewed SHA, verdict, review URL, skills used, verification limits and actionable findings. For each required fix include its location, trigger, actual versus expected outcome, counterexample and acceptance test. Hand this packet to the assigning `depwatcher-ship` or mission `depwatcher-coordinator`, which delegates repairs to engineering. Do not launch a competing writer. A new head requires a fresh review.
