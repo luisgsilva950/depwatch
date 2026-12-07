@@ -2,9 +2,9 @@ name: Homebrew
 on:
   push:
     branches: ['**']
-    paths: ['Formula/**', '.github/workflows/homebrew.yml']
+    paths: ['Formula/**', 'scripts/check-homebrew-upgrade', '.github/workflows/homebrew.yml']
   pull_request:
-    paths: ['Formula/**', '.github/workflows/homebrew.yml']
+    paths: ['Formula/**', 'scripts/check-homebrew-upgrade', '.github/workflows/homebrew.yml']
 
 permissions:
   contents: read
@@ -38,3 +38,20 @@ jobs:
           sleep 4
           kill -0 "$menu_pid"
           brew audit "$formula"
+
+  schedule-upgrade:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        schedule: [enabled, disabled]
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/check-homebrew-upgrade "${{ matrix.schedule }}"
