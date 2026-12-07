@@ -30,6 +30,9 @@ if [[ $mode == enabled ]]; then
   /usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$plist"
 fi
 depwatcher schedule status --format json > "$RUNNER_TEMP/before.json"
+# Migrate the legacy plist using the new tap command before the old keg is removed.
+brew depwatcher-migrate-schedule
+brew depwatcher-migrate-schedule
 cp Formula/depwatcher.rb "$recipe"
 brew upgrade "$formula"
 brew cleanup "$formula"
@@ -49,6 +52,7 @@ fi
 jq -e '.enabled and .loaded' "$RUNNER_TEMP/after.json"
 exe=$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$plist")
 echo "Saved launchd executable after cleanup: $exe"
+test "$exe" = "$opt/libexec/bin/depwatcher"
 test -x "$exe"
 test "$("$exe" --version)" = "$(depwatcher --version)"
 # Change the input, so a stale report cannot satisfy the final assertion.
@@ -66,3 +70,8 @@ jq -e '(.history | length) == 2 and .last.code == 0' "$RUNNER_TEMP/status.json"
 report=$(jq -r '.report_path' "$RUNNER_TEMP/status.json")
 jq -e '.coverage.complete and (.projects | length == 2)' "$report"
 depwatcher schedule disable
+# Newly enabled schedules must also use the stable interpreter without migration.
+depwatcher schedule enable
+test "$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$plist")" = "$exe"
+depwatcher schedule disable
+test ! -e "$plist"
