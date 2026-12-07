@@ -7,6 +7,9 @@
 
 # DepWatcher
 
+[![CI](https://github.com/luisgsilva950/depwatcher/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/luisgsilva950/depwatcher/actions/workflows/ci.yml?query=branch%3Amaster)
+[![Codecov coverage on master](https://codecov.io/gh/luisgsilva950/depwatcher/branch/master/graph/badge.svg)](https://app.codecov.io/gh/luisgsilva950/depwatcher)
+
 DepWatcher checks Python, JavaScript and Ruby dependency manifests against [OSV](https://osv.dev/) for known malware and vulnerabilities. Scan a project from the terminal to see which dependency introduced a finding. On macOS, the menu bar also supports scheduled scans and local malware alerts.
 
 ## Quick start
