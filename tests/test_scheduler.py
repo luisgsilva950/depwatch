@@ -199,6 +199,30 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(status['history'], history)
         self.assertEqual(self.schedule.report.read_bytes(), report)
 
+    def test_denied_home_identity_blocks_saved_project_before_scan(self):
+        self.schedule.configure(self.config)
+        self.scan_report(0, [])
+        report = self.schedule.report.read_bytes()
+        history = self.history()
+        home = Path.home().resolve()
+        stat = Path.stat
+
+        def deny_home(path, *args, **kwargs):
+            if path == home:
+                raise PermissionError('synthetic home access denial')
+            return stat(path, *args, **kwargs)
+
+        with (
+            patch.object(Path, 'stat', deny_home),
+            patch('depwatcher.scheduler.subprocess.run') as child,
+            redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(self.schedule.run(), 2)
+            child.assert_not_called()
+        self.assertEqual(self.history(), history)
+        self.assertEqual(self.schedule.report.read_bytes(), report)
+        self.assertEqual(json.loads(self.schedule.last.read_bytes())['code'], 2)
+
     def history(self):
         with patch.object(self.schedule, '_loaded', return_value=False):
             return self.schedule.status()['history']

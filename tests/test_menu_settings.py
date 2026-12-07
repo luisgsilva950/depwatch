@@ -61,7 +61,7 @@ class SaveSettings(unittest.TestCase):
         self.assertEqual(state['config'], edited)
         self.assertEqual(self.transitions, ['bootstrap'])
 
-    def test_rejected_home_draft_preserves_loaded_project_without_plist(self):
+    def test_rejected_parent_draft_preserves_loaded_project_without_plist(self):
         for enabled in (True, False):
             with self.subTest(enabled=enabled):
                 self.save(self.schedule, self.config, True)
@@ -69,7 +69,9 @@ class SaveSettings(unittest.TestCase):
                 self.transitions.clear()
                 before = self.schedule.config_path.read_bytes()
                 with self.assertRaisesRegex(ValueError, 'project directory or manifest'):
-                    self.save(self.schedule, {**self.config, 'path': str(Path.home())}, enabled)
+                    self.save(
+                        self.schedule, {**self.config, 'path': str(Path.home().parent)}, enabled
+                    )
                 self.assertEqual(self.transitions, [])
                 self.assertTrue(self.loaded)
                 self.assertFalse(self.schedule.plist.exists())
@@ -87,10 +89,10 @@ class SaveSettings(unittest.TestCase):
         self.assertFalse(self.schedule.plist.exists())
         self.assertEqual(self.schedule.config_path.read_bytes(), saved)
 
-    def test_enable_unchanged_legacy_home_refuses_before_mismatch_repair(self):
+    def test_enable_unchanged_ancestor_refuses_before_mismatch_repair(self):
         self.save(self.schedule, self.config, True)
         self.schedule.plist.unlink()
-        legacy = {**self.config, 'path': str(Path.home())}
+        legacy = {**self.config, 'path': str(Path.home().parent)}
         saved = json.dumps(legacy, indent=2).encode()
         self.schedule.config_path.write_bytes(saved)
         self.transitions.clear()
@@ -100,6 +102,18 @@ class SaveSettings(unittest.TestCase):
         self.assertTrue(self.loaded)
         self.assertFalse(self.schedule.plist.exists())
         self.assertEqual(self.schedule.config_path.read_bytes(), saved)
+
+    def test_enable_saved_home_repairs_missing_plist(self):
+        self.save(self.schedule, self.config, True)
+        self.schedule.plist.unlink()
+        saved = {**self.config, 'path': str(Path.home())}
+        self.schedule.config_path.write_text(json.dumps(saved))
+        self.transitions.clear()
+        self.save(self.schedule, saved, True)
+        self.assertEqual(self.transitions, ['bootout', 'bootstrap'])
+        self.assertTrue(self.loaded)
+        self.assertTrue(self.schedule.plist.exists())
+        self.assertEqual(self.schedule.status()['config'], saved)
 
     def test_repair_both_directions_of_launch_agent_mismatch(self):
         self.save(self.schedule, self.config, True)

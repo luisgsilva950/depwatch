@@ -250,27 +250,44 @@ class ScheduleScopeTests(unittest.TestCase):
                 self.assertIn(reason, text)
                 self.assertNotIn('"enabled"', text)
 
-    def test_set_rejects_implicit_explicit_and_aliased_home_before_replacement(self):
+    def test_set_accepts_home_alias_and_cwd_without_enabling(self):
+        alias = self.home.parent / 'alias'
+        alias.symlink_to(self.home, target_is_directory=True)
+        for cwd, target, expected in (
+            (self.home, [], self.home),
+            (self.home, [str(self.home)], self.home),
+            (self.home, [str(alias)], self.home),
+            (self.project, [], self.project),
+        ):
+            with self.subTest(cwd=cwd, target=target):
+                os.chdir(cwd)
+                code, text = self.command('set', '--every', '1h', '--', 'scan', *target)
+                self.assertEqual(code, 0, text)
+                status = self.status()
+                self.assertEqual(status['config']['path'], str(expected))
+                self.assertFalse(status['enabled'] or status['loaded'])
+
+    def test_set_rejects_ancestors_and_alias_before_replacement(self):
         self.configure_project()
         self.enable()
         before = self.status()
-        alias = self.home.parent / 'alias'
-        alias.symlink_to(self.home, target_is_directory=True)
-        for target in ([], [str(self.home)], [str(alias)]):
+        alias = self.home / 'parent-alias'
+        alias.symlink_to(self.home.parent, target_is_directory=True)
+        for target in (self.home.parent, Path('/'), alias):
             with self.subTest(target=target):
-                self.refused('set', '--every', '6h', '--', 'scan', *target)
+                self.refused('set', '--every', '6h', '--', 'scan', str(target))
                 self.assertEqual(self.status(), before)
 
-    def test_disabled_legacy_home_cannot_be_enabled_or_run(self):
-        self.check_legacy_home(enabled=False)
+    def test_disabled_saved_ancestor_cannot_be_enabled_or_run(self):
+        self.check_saved_ancestor(enabled=False)
 
-    def test_enabled_legacy_home_cannot_run_and_can_be_disabled(self):
+    def test_enabled_saved_ancestor_cannot_run_and_can_be_disabled(self):
         self.configure_project()
         self.enable()
-        self.check_legacy_home(enabled=True)
+        self.check_saved_ancestor(enabled=True)
 
-    def check_legacy_home(self, enabled):
-        config = self.seed_saved(self.home)
+    def check_saved_ancestor(self, enabled):
+        config = self.seed_saved(self.home.parent)
         previous = self.status()['history']
         report = self.schedule.report.read_bytes()
         alerts = self.alerts.pending()
@@ -340,8 +357,23 @@ class ScheduleScopeTests(unittest.TestCase):
         self.seed_saved(self.project)
         self.check_project(unreadable=True)
 
-    def check_project(self, unreadable):
+    def test_saved_disabled_home_retains_paginated_hit(self):
+        self.seed_saved(self.home)
+        self.project = self.home
+        self.check_project(unreadable=False)
+
+    def test_saved_enabled_home_retains_hit_with_unreadable_sibling(self):
+        self.configure_project()
         self.enable()
+        self.seed_saved(self.home)
+        self.project = self.home
+        self.ctl.reset_mock()
+        self.check_project(unreadable=True)
+
+    def check_project(self, unreadable):
+        already_loaded = self.loaded is not None
+        if not already_loaded:
+            self.enable()
         before = self.status()
         prior_alerts = self.alerts.pending()
         nested = self.project / 'nested'
@@ -419,3 +451,13 @@ class ScheduleScopeTests(unittest.TestCase):
             self.assertIn(prior, alerts)
         (alert,) = [a for a in alerts if a['path'] == str(self.project)]
         self.assertEqual((alert['malware'], alert['complete']), (1, not unreadable))
+        if already_loaded:
+            self.assertTrue(all(call.args[0][1] == 'print' for call in self.ctl.call_args_list))
+        report_bytes = Path(status['report_path']).read_bytes()
+        self.assertEqual(self.command('disable')[0], 0)
+        disabled = self.status()
+        self.assertFalse(disabled['enabled'] or disabled['loaded'])
+        self.assertEqual(disabled['config'], status['config'])
+        self.assertEqual(disabled['history'], status['history'])
+        self.assertEqual(Path(disabled['report_path']).read_bytes(), report_bytes)
+        self.assertEqual(self.alerts.pending(), alerts)

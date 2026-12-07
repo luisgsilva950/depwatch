@@ -152,13 +152,12 @@ depwatcher schedule enable                # Start recurring scans
 depwatcher schedule disable               # Stop recurring scans; keep settings
 ```
 
-If `schedule status` shows your home directory (or a directory containing it), run
-`depwatcher schedule disable` to stop recurring scans without deleting settings or alerts.
-Use `schedule set` as above with an explicit project directory or manifest, run it once,
-and re-enable only if you want recurring scans. These commands also work on 0.5.3.
-Versions with the scope check refuse home-wide scheduled runs as **incomplete** (exit 2).
-The last valid report and scan history remain available; no new scan report is produced.
-This restriction does not change foreground `depwatcher scan` discovery.
+You can explicitly schedule your home directory, or omit the scan path to use the
+current directory. Scheduling a directory that contains your home directory is
+not allowed. If an older saved schedule targets such a directory, disable it and
+choose your home directory, a project directory or a manifest instead. A refused
+run is **incomplete** (exit 2); the last valid report and scan history remain
+available. This restriction does not change foreground `depwatcher scan` discovery.
 
 ### Expand the scan overview
 
