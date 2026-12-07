@@ -15,6 +15,8 @@ CI runs on branch pushes and on opened, updated, or reopened pull requests, incl
 
 CI checks Ruff, runs fixture-based tests, and checks clean installs of both distribution formats on Ubuntu. The desktop smoke check is separate: run `make gui-smoke` in a logged-in macOS desktop session. A successful hosted job with skipped AppKit tests is not evidence that the desktop check passed.
 
+The Ubuntu test run measures executable lines and branch outcomes for all of `src/depwatcher`, including modules not imported on Linux. Download **python-coverage** from the Actions run for its Cobertura XML. Pull requests upload the report to [Codecov](https://app.codecov.io/gh/luisgsilva950/depwatcher); pushes to `master` publish the merged result. Configure the repository's Codecov upload token as the Actions secret `CODECOV_TOKEN`. Public fork PRs upload without that secret. A rejected upload fails the uploading job. An Ubuntu report alone does not establish 100% cross-platform coverage ([#18](https://github.com/luisgsilva950/depwatcher/issues/18)).
+
 On pull requests, the CI jobs are `build` and `Verify (ubuntu-latest)`. The separate commit-subject workflow checks Conventional Commit subjects. The release job is intentionally skipped on pull requests.
 
 ## Versioning and compatibility

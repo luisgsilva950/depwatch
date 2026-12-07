@@ -60,8 +60,17 @@ jobs:
       - run: uv sync --locked
       - name: Lint and formatting
         run: make lint
-      - name: Fixture tests (desktop GUI excluded)
-        run: uv run --locked python -m unittest discover -v -s tests
+      - name: Fixture tests with line and branch coverage
+        run: |
+          uv run --locked coverage run -m unittest discover -v -s tests
+          uv run --locked coverage xml -o "$RUNNER_TEMP/coverage.xml"
+      - name: Save Cobertura report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: python-coverage
+          path: ${{ runner.temp }}/coverage.xml
+          if-no-files-found: error
+          overwrite: true
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: distributions
@@ -73,6 +82,16 @@ jobs:
           cp release/pyproject.toml release/uv.lock .
           test "$(uv version --short)" = "$VERSION"
           scripts/check-distributions release/dist
+      - name: Upload coverage to Codecov
+        # Upload from the PR check itself, then publish the actual default-branch result after merge.
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: ${{ runner.temp }}/coverage.xml
+          disable_search: true
+          plugins: noop
+          fail_ci_if_error: true
+          token: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.CODECOV_TOKEN || '' }}
 
   publish:
     name: Publish GitHub Release
