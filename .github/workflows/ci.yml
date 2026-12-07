@@ -83,15 +83,15 @@ jobs:
           test "$(uv version --short)" = "$VERSION"
           scripts/check-distributions release/dist
       - name: Upload coverage to Codecov
-        # Same-repository PR heads already have a push run. Fork PRs use public tokenless uploads.
-        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+        # Upload from the PR check itself, then publish the actual default-branch result after merge.
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: ${{ runner.temp }}/coverage.xml
           disable_search: true
           plugins: noop
           fail_ci_if_error: true
-          token: ${{ github.event_name == 'push' && secrets.CODECOV_TOKEN || '' }}
+          token: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.CODECOV_TOKEN || '' }}
 
   publish:
     name: Publish GitHub Release
