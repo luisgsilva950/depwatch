@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+#: Usage: brew depwatcher-migrate-schedule
+#: Move the current user’s 0.5.1 Homebrew schedule to the stable executable path.
+set -euo pipefail
+if [[ $# != 0 ]]; then
+    echo 'Usage: brew depwatcher-migrate-schedule' >&2
+    [[ $# == 1 && $1 == --help ]]
+    exit
+fi
+opt=$(brew --prefix depwatcher)
+exec "$opt/libexec/bin/python" - "$opt" "$(brew --cellar depwatcher)" <<'PY'
+import os
+import plistlib
+import sys
+from pathlib import Path
+
+from depwatcher.scheduler import Schedule, _save
+
+schedule = Schedule()
+stable = Path(sys.argv[1]) / 'libexec/bin/depwatcher'
+legacy = Path(sys.argv[2]) / '0.5.1/libexec/bin/depwatcher'
+if not schedule.plist.exists():
+    print('No saved LaunchAgent to migrate.')
+    sys.exit(0)
+
+# Use the same lock order as a scheduled scan. An active scan can finish first.
+with schedule._lock('running.lock', blocking=False), schedule._lock('settings.lock'):
+    if not schedule._owned():
+        sys.exit(0)
+    original = schedule.plist.read_bytes()
+    agent = plistlib.loads(original)
+    args = agent.get('ProgramArguments')
+    if args == [str(stable), 'schedule', 'run']:
+        print('The schedule already uses the stable Homebrew path.')
+        sys.exit(0)
+    if (args != [str(legacy), 'schedule', 'run']
+            or agent.get('WorkingDirectory') != str(schedule.root)
+            or schedule.plist.stat().st_uid != os.getuid()):
+        sys.exit('This LaunchAgent does not match the 0.5.1 Homebrew schedule.')
+    if not stable.is_file() or not os.access(stable, os.X_OK):
+        sys.exit('Cannot execute the current Homebrew installation.')
+    loaded = schedule._loaded()
+    if loaded:
+        schedule._ctl('bootout', schedule.service)
+    try:
+        agent['ProgramArguments'][0] = str(stable)
+        _save(schedule.plist, plistlib.dumps(agent))
+        if loaded:
+            schedule._ctl('bootstrap', schedule.domain, str(schedule.plist))
+    except (OSError, RuntimeError):
+        _save(schedule.plist, original)
+        if loaded:
+            schedule._ctl('bootstrap', schedule.domain, str(schedule.plist))
+        raise
+print('Migrated the saved schedule to the stable Homebrew path.')
+PY

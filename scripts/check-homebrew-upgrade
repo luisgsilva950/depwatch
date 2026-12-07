@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Destructive keg cleanup is confined to a disposable hosted macOS runner.
+set -euo pipefail
+[[ ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == macOS ]]
+mode=${1:?expected enabled or disabled}
+[[ $mode == enabled || $mode == disabled ]]
+tap=luisgsilva950/depwatcher
+formula=$tap/depwatcher
+brew tap "$tap" "file://$GITHUB_WORKSPACE"
+recipe="$(brew --repository "$tap")/Formula/depwatcher.rb"
+# The v0.5.2 source tag contains the first public formula (v0.5.1).
+git show v0.5.2:Formula/depwatcher.rb > "$recipe"
+brew install "$formula"
+test "$(depwatcher --version)" = "depwatcher 0.5.1"
+opt="$(brew --prefix "$formula")"
+old_keg=$(cd "$opt" && pwd -P)
+test "$(stat -f %Su /dev/console)" = "$(id -un)"
+target="$RUNNER_TEMP/project with spaces"
+mkdir "$target"
+printf '%s\n' '{"lockfileVersion":3,"packages":{"":{}}}' > "$target/package-lock.json"
+depwatcher schedule set --every 24h -- scan "$target" --tree
+depwatcher schedule run
+"$opt/libexec/bin/python" -c 'import sys; from depwatcher.alerts import AlertStore; AlertStore().record(sys.argv[1], 1, True)' "$target"
+depwatcher alerts > "$RUNNER_TEMP/alerts.before"
+grep -F 'Known malware: 1 finding occurrence' "$RUNNER_TEMP/alerts.before"
+service="gui/$(id -u)/io.depwatch.scan"
+plist="$HOME/Library/LaunchAgents/io.depwatch.scan.plist"
+if [[ $mode == enabled ]]; then
+  depwatcher schedule enable
+  /usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$plist"
+fi
+depwatcher schedule status --format json > "$RUNNER_TEMP/before.json"
+# Migrate the legacy plist using the new tap command before the old keg is removed.
+brew trust --command "$tap/depwatcher-migrate-schedule"
+brew depwatcher-migrate-schedule
+brew depwatcher-migrate-schedule
+cp Formula/depwatcher.rb "$recipe"
+brew upgrade "$formula"
+brew cleanup "$formula"
+test ! -e "$old_keg"
+depwatcher --version
+test "$(depwatcher --version)" != "depwatcher 0.5.1"
+depwatcher alerts > "$RUNNER_TEMP/alerts.after"
+cmp "$RUNNER_TEMP/alerts.before" "$RUNNER_TEMP/alerts.after"
+depwatcher schedule status --format json > "$RUNNER_TEMP/after.json"
+jq -e --slurpfile old "$RUNNER_TEMP/before.json" \
+   '.config == $old[0].config and .history == $old[0].history and (.history | length == 1)' "$RUNNER_TEMP/after.json"
+if [[ $mode == disabled ]]; then
+  jq -e '.enabled == false and .loaded == false' "$RUNNER_TEMP/after.json"
+  test ! -e "$plist"
+  # An unrelated agent using the same filename must never be replaced or reloaded.
+  mkdir -p "$(dirname "$plist")"
+  /usr/bin/plutil -create xml1 "$plist"
+  /usr/bin/plutil -insert Label -string io.depwatch.scan "$plist"
+  cp "$plist" "$RUNNER_TEMP/unrelated.plist"
+  if brew depwatcher-migrate-schedule; then
+    echo "Migration accepted an unmanaged LaunchAgent." >&2
+    exit 1
+  fi
+  cmp "$RUNNER_TEMP/unrelated.plist" "$plist"
+  exit 0
+fi
+jq -e '.enabled and .loaded' "$RUNNER_TEMP/after.json"
+exe=$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$plist")
+echo "Saved launchd executable after cleanup: $exe"
+test "$exe" = "$opt/libexec/bin/depwatcher"
+test -x "$exe"
+test "$("$exe" --version)" = "$(depwatcher --version)"
+# Change the input, so a stale report cannot satisfy the final assertion.
+mkdir "$target/after-upgrade"
+cp "$target/package-lock.json" "$target/after-upgrade/package-lock.json"
+launchctl kickstart "$service"
+for ((i=0; i<60; i++)); do
+  depwatcher schedule status --format json > "$RUNNER_TEMP/status.json"
+  if jq -e '(.history | length) == 2 and .last.code == 0' "$RUNNER_TEMP/status.json"; then
+    break
+  fi
+  sleep 1
+done
+jq -e '(.history | length) == 2 and .last.code == 0' "$RUNNER_TEMP/status.json"
+report=$(jq -r '.report_path' "$RUNNER_TEMP/status.json")
+jq -e '.coverage.complete and (.projects | length == 2)' "$report"
+depwatcher schedule disable
+# Newly enabled schedules must also use the stable interpreter without migration.
+depwatcher schedule enable
+fresh_exe=$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$plist")
+echo "Newly installed LaunchAgent executable: $fresh_exe"
+test "$fresh_exe" = "$exe"
+depwatcher schedule disable
+test ! -e "$plist"
