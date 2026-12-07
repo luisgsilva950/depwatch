@@ -53,8 +53,9 @@ class Depwatcher < Formula
       r.stage { venv.pip_install Dir["*.whl"].fetch(0) }
     end
     venv.pip_install_and_link buildpath/"depwatcher-#{version}-py3-none-any.whl"
-    # Schedule derives its launchd executable from the console script's interpreter.
-    inreplace libexec/"bin/depwatcher", /\A#![^\n]+/, "#!#{opt_libexec}/bin/python3.14"
+    # LaunchAgents must invoke the current keg even after brew cleanup removes this one.
+    scheduler = libexec/Language::Python.site_packages("python3.14")/"depwatcher/scheduler.py"
+    inreplace scheduler, "Path(sys.executable).with_name('depwatcher')", "'#{opt_libexec}/bin/depwatcher'"
   end
 
   test do

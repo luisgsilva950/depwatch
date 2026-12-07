@@ -83,6 +83,8 @@ jq -e '.coverage.complete and (.projects | length == 2)' "$report"
 depwatcher schedule disable
 # Newly enabled schedules must also use the stable interpreter without migration.
 depwatcher schedule enable
-test "$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$plist")" = "$exe"
+fresh_exe=$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$plist")
+echo "Newly installed LaunchAgent executable: $fresh_exe"
+test "$fresh_exe" = "$exe"
 depwatcher schedule disable
 test ! -e "$plist"
