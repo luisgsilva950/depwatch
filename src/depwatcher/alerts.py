@@ -90,8 +90,9 @@ def display_alerts(quiet=False, acknowledge=False):
                 f'🚨  Known malware: {n["malware"]} finding occurrence(s) · {safe_text(n["path"])} · scan {status} · {local_timestamp(n["finished_at"])}'
             )
         if acknowledge:
-            store.acknowledge(notices)
             if notices:
+                sys.stdout.flush()
+                store.acknowledge(notices)
                 print('✅  Displayed alerts acknowledged.')
         elif notices:
             print('📋  After review, acknowledge with: depwatcher alerts --ack')
